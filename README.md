@@ -26,12 +26,12 @@ Ficam só no Google (Propriedades do script `SENHA_JHO` e `SENHA_BIA`). Nunca no
 
 
 ## Vídeo do topo
-No celular o site usa `video/hero-mobile.mp4` (retrato, 720×1280). No computador, `video/hero.mp4` (1280×720) mostra três fotos retrato lado a lado, preenchendo a largura, sem faixas pretas. Os dois são clips mudos em loop, montados com fotos reais deste estúdio, atrás do nome, com um véu escuro por cima. Se a pessoa preferir reduzir movimento, o site mostra o pôster correspondente (`video/hero-mobile-poster.jpg` ou `video/hero-poster.jpg`).
+O arquivo `video/hero.mp4` é um clipe mudo em loop (cerca de 12 s, 1280×720), no mesmo lugar do vídeo do Studio Vilela: atrás do nome, com um véu escuro por cima. Foi montado com fotos reais de tatuagem e piercing deste estúdio (sem texto na tela e sem som). Se a pessoa preferir reduzir movimento, o site mostra só o pôster (`video/hero-poster.jpg`).
 
-Para trocar por um vídeo filmado, substitua os arquivos em `video/` nos mesmos tamanhos.
+Para trocar por um vídeo filmado (máquina de tatuagem, piercing em close, etc.), é só substituir `video/hero.mp4` e `video/hero-poster.jpg`, no mesmo tamanho.
 
 ## Cantinho Pokémon · JJ TCG Shop
 Fotos em `img/pokemon/` (01–12 + logo). WhatsApp e Instagram da loja ficam em `js/config.js` (`WHATSAPP_POKEMON`, `INSTAGRAM_POKEMON`). Sem preços no site: consulte pelo WhatsApp.
 
 ## Fundo animado
-Pequenos dragões estilizados (prata, carmim, roxo e ouro) atravessam o fundo da página, atrás do texto, no mesmo espírito das borboletas do Studio Vilela. No Cantinho Pokémon eles dão lugar a versos de cartas genéricas (verso liso, sem arte oficial) e a faiscas de energia. A camada ignora o toque (`pointer-events: none`). Se o celular estiver em “reduzir movimento”, quase param. Os desenhos ficam em `img/voo-dragao.svg`, `img/voo-dragao-2.svg` e `img/voo-carta.svg`.
+A arte do dragão voando (`img/voo-dragao.webp`) atravessa o fundo da página devagar, atrás do texto, no mesmo espírito das borboletas do Studio Vilela (2 no celular, 3 no computador). No Cantinho Pokémon eles dão lugar a versos de cartas genéricas (verso liso, sem arte oficial) e a faiscas de energia. A camada ignora o toque (`pointer-events: none`). Se o celular estiver em “reduzir movimento”, quase param. As cartas ficam em `img/voo-carta.svg`.

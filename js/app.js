@@ -568,10 +568,9 @@
   if (voos) {
     voos.hidden = false;
     if (reduz) voos.classList.add("pausado");
-    var fino = matchMedia("(max-width:700px)").matches;
-    var nDrag = fino ? 4 : 5;
+    var fino = matchMedia("(max-width:768px)").matches;
+    var nDrag = fino ? 2 : 3;
     var nCart = fino ? 3 : 4;
-    var cores = ["prata", "carmim", "roxo", "ouro"];
     var lista = [];
     var vooHide = false, vooTick = 0;
     var pokeEl = document.getElementById("pokemon");
@@ -592,27 +591,29 @@
 
     function criaDragao(i) {
       var el = document.createElement("span");
-      var cor = cores[i % cores.length];
-      el.className = "voo dragao " + cor + (i % 2 ? " alt" : "");
-      var modelo = document.querySelector(i % 2 ? "#voos-modelos .modelo-dragao.alt" : "#voos-modelos .modelo-dragao:not(.alt)");
-      if (modelo) el.appendChild(modelo.cloneNode(true));
-      else el.innerHTML = "<i></i>";
-      var tam = fino ? 52 + Math.random() * 18 : 56 + Math.random() * 20;
-      var op = fino ? 0.36 + Math.random() * 0.14 : 0.34 + Math.random() * 0.14;
-      var dir = Math.random() < 0.5 ? 1 : -1;
-      var vx = (reduz ? 0.04 + Math.random() * 0.05 : 0.18 + Math.random() * 0.28) * dir;
+      el.className = "voo dragao";
+      var img = document.createElement("img");
+      img.src = "img/voo-dragao.webp";
+      img.alt = "";
+      img.setAttribute("aria-hidden", "true");
+      img.draggable = false;
+      el.appendChild(img);
+      var tam = fino ? 140 + Math.random() * 40 : 160 + Math.random() * 50;
+      var op = 0.55 + Math.random() * 0.20;
+      var dir = i === 0 ? -1 : 1; // um vai para a esquerda, cabeça na direção do voo (scaleX)
+      var periodo = 25000 + Math.random() * 15000; // 25–40 s por travessia
+      var vx = (reduz ? (innerWidth + tam) / 180000 : (innerWidth + tam) / periodo) * dir;
       el.style.setProperty("--s", Math.round(tam) + "px");
-      el.style.setProperty("--h", Math.round(tam * 170 / 300) + "px");
       el.style.setProperty("--o", op.toFixed(2));
       lista.push({
         el: el, tipo: "dragao",
-        x: 8 + Math.random() * Math.max(24, innerWidth - tam - 16),
-        y: 70 + Math.random() * Math.max(80, innerHeight - 180),
+        x: (i + 1) / (nDrag + 1) * Math.max(40, innerWidth - tam) - tam * 0.25,
+        y: 90 + (i * 0.28 + Math.random() * 0.12) * Math.max(80, innerHeight - 220),
         s: tam, op: op, dir: dir, vx: vx,
-        amp: reduz ? 5 : 14 + Math.random() * 30,
-        freq: 0.00025 + Math.random() * 0.0004,
+        amp: reduz ? 3 : 8 + Math.random() * 10,
+        freq: 0.00015 + Math.random() * 0.0002,
         ph: Math.random() * 6.28,
-        rot: dir * (4 + Math.random() * 10)
+        rot: dir * (1.5 + Math.random() * 3.5)
       });
       voos.appendChild(el);
     }
@@ -623,7 +624,7 @@
       var tam = fino ? 34 + Math.random() * 16 : 38 + Math.random() * 20;
       var op = 0.58 + Math.random() * 0.16;
       var dir = Math.random() < 0.5 ? 1 : -1;
-      var vx = (reduz ? 0.03 + Math.random() * 0.04 : 0.12 + Math.random() * 0.2) * dir;
+      var vx = (reduz ? 0.003 + Math.random() * 0.004 : 0.012 + Math.random() * 0.02) * dir; // px/ms (~0.7–1.9 px/frame at 60 Hz)
       el.style.setProperty("--s", Math.round(tam) + "px");
       el.style.setProperty("--o", op.toFixed(2));
       lista.push({
@@ -641,15 +642,20 @@
     for (var i = 0; i < nDrag; i++) criaDragao(i);
     for (var j = 0; j < nCart; j++) criaCarta(j);
 
+    var vooT0 = 0;
     function passoVoo(t) {
+      if (!vooT0) vooT0 = t;
+      var dt = Math.min(48, t - vooT0); // ms, cap to avoid jumps
+      vooT0 = t;
       if (!vooHide) {
         atualizaFaixa();
         lista.forEach(function (b) {
-          b.x += b.vx;
+          // b.vx is already in px/ms (see criaDragao / criaCarta)
+          b.x += b.vx * dt;
           if (b.dir > 0 && b.x > innerWidth + b.s) b.x = -b.s - 12;
           if (b.dir < 0 && b.x < -b.s - 12) b.x = innerWidth + 12;
           var y = b.y + Math.sin(t * b.freq + b.ph) * b.amp;
-          var cy = y + b.s * 0.4;
+          var cy = y + b.s * 0.35;
           var vis = b.tipo === "carta" ? visPoke(cy) : 1 - visPoke(cy) * 0.88;
           b.el.style.opacity = (b.op * vis).toFixed(2);
           var flip = b.dir < 0 && b.tipo === "dragao" ? " scaleX(-1)" : "";

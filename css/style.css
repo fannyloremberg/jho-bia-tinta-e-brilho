@@ -315,7 +315,7 @@ footer img{margin:0 auto 6px;mix-blend-mode:screen;width:44px;height:auto}
   .topo{padding:10px 28px}
   .topo-acoes{order:3}
 }
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}.brilhos,.hero-vid,.ryu-btn::after,.faisca-energia{display:none}.hero-poster{display:block}.ryu-btn img{animation:none}.carta-corpo,.voo.dragao .asa{-webkit-animation:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}.brilhos,.hero-vid,.ryu-btn::after,.faisca-energia{display:none}.hero-poster{display:block}.ryu-btn img{animation:none}.carta-corpo{-webkit-animation:none!important;animation:none!important}}
 /* ajustes */
 .marca-txt small{white-space:nowrap}
 body.dono .marca-txt b{font-size:1.1rem}
@@ -348,18 +348,8 @@ body.dono .marca-txt small{font-size:.6rem;letter-spacing:.1em}
 .voos{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
 .voo{position:absolute;top:0;left:0;width:var(--s,48px);height:var(--h,32px);opacity:var(--o,.4);
   will-change:transform,opacity;-webkit-transform:translateZ(0);transform:translateZ(0)}
-.voo.dragao{color:#dfe1e8}
-.voo.dragao.carmim{color:#f07a8c}
-.voo.dragao.roxo{color:#c9a0ea}
-.voo.dragao.ouro{color:#e7c46c}
-.voo.dragao.prata{color:#dfe1e8}
-.voo.dragao{overflow:visible;filter:drop-shadow(0 0 6px currentColor)}
-.voo.dragao svg{display:block;width:100%;height:100%;overflow:visible}
-.voo.dragao .asa{transform-box:view-box;transform-origin:49% 55%;
-  -webkit-animation:bateAsa 1.35s ease-in-out infinite;animation:bateAsa 1.35s ease-in-out infinite}
-@-webkit-keyframes bateAsa{0%,100%{-webkit-transform:scaleY(1);transform:scaleY(1)}50%{-webkit-transform:scaleY(.78);transform:scaleY(.78)}}
-@keyframes bateAsa{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.78)}}
-.voos.pausado .asa{-webkit-animation-play-state:paused;animation-play-state:paused}
+.voo.dragao{height:auto;overflow:visible}
+.voo.dragao img{display:block;width:100%;height:auto;pointer-events:none}
 .voo.carta{height:calc(var(--s,40px)*1.42)}
 .voo.carta .carta-corpo{display:block;width:100%;height:100%;
   background:url(../img/voo-carta.svg) center/contain no-repeat;
