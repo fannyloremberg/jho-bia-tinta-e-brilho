@@ -277,6 +277,8 @@ footer img{margin:0 auto 6px;mix-blend-mode:screen;width:44px;height:auto}
 .agenda-badge{display:inline-block;margin:6px 0;background:var(--ouro);color:#1a1206;font-weight:700;border-radius:999px;padding:2px 12px;font-size:.9rem}
 .agenda-item-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .agenda-item-acoes .btn{min-height:48px;padding:8px 20px}
+a.btn.agenda-wa, .btn.agenda-wa{background:linear-gradient(135deg,#5ee08a,#25d366 45%,#128c47);color:#fff;border:0;
+  font-weight:800;text-decoration:none;box-shadow:0 6px 18px -8px rgba(18,140,71,.7)}
 .agenda-dlg{border:1px solid var(--linha);border-radius:var(--raio);background:var(--cartao);color:var(--texto);width:min(94vw,520px);padding:20px;max-height:92dvh}
 .agenda-dlg::backdrop{background:rgba(0,0,0,.75)}
 /* Fallback if showModal() fails (some mobile iframes) */

@@ -29,6 +29,84 @@
   function fmtDia(v) { var d = typeof v === "string" ? parseISO(v) : v; if (!d) return v; var s = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }); return s.charAt(0).toUpperCase() + s.slice(1); }
   function fmtHora(v) { if (!v) return ""; var p = String(v).split(":"); return p[0] + "h" + (p[1] && p[1] !== "00" ? p[1] : ""); }
   function quando(it) { var p = it.periodo || "", h = fmtHora(it.horario); if (p && h) return p + " · " + h; return p || h || "Horário a combinar"; }
+  function normalizarTel(s) {
+    var d = String(s || "").replace(/\D/g, "");
+    if (!d) return "";
+    if (d.indexOf("55") === 0 && (d.length === 12 || d.length === 13)) return d;
+    if (d.length === 10 || d.length === 11) return "55" + d;
+    return "";
+  }
+  function telefoneDe(it) {
+    if (!it) return "";
+    if (it.telefone) { var n0 = normalizarTel(it.telefone); if (n0) return n0; }
+    var obs = String(it.obs || "");
+    var m = obs.match(/^\s*WhatsApp:\s*(.+)$/im);
+    if (m) { var n1 = normalizarTel(m[1]); if (n1) return n1; }
+    var loose = (obs + " " + (it.cliente || "")).match(/(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)(?:9\s*)?\d{4}[-\s]?\d{4}/);
+    if (loose) return normalizarTel(loose[0]);
+    return "";
+  }
+  function obsSemTel(obs) {
+    return String(obs || "").replace(/^\s*WhatsApp:\s*.+\s*$/gim, "").replace(/^\s+|\s+$/g, "");
+  }
+  function obsComTel(obs, tel) {
+    var base = obsSemTel(obs), n = normalizarTel(tel);
+    if (!n) return base;
+    var linha = "WhatsApp: " + n;
+    return linha + (base ? "\n" + base : "");
+  }
+  function quandoConfirmado(it) {
+    var d = parseISO(it.data);
+    var dias = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+    var nomeDia = d ? dias[d.getDay()] : "";
+    var dm = d ? String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") : "";
+    var h = it.horario ? String(it.horario).slice(0, 5) : "";
+    if (nomeDia && dm && h) return nomeDia + ", " + dm + " às " + h;
+    if (nomeDia && dm && it.periodo) return nomeDia + ", " + dm + " de " + String(it.periodo).toLowerCase();
+    if (nomeDia && dm) return nomeDia + ", " + dm;
+    return dm || "o dia combinado";
+  }
+  function artistaDe(it) {
+    var p = it && it.profissional;
+    if (p === "Bia" || p === "Jho") return p;
+    var s = String((it && it.servico) || "").toLowerCase();
+    if (s.indexOf("piercing") >= 0) return "Bia";
+    return "Jho";
+  }
+  function msgWhatsCliente(it) {
+    var quem = artistaDe(it);
+    var artigo = quem === "Bia" ? "a Bia" : "o Jho";
+    var nome = String(it.cliente || "").replace(/\s*\(exemplo\)\s*/i, "").trim() || "oi";
+    return "Oi, " + nome + "! 💜 Aqui é " + artigo + " do Jho & Bia Tinta e Brilho. Seu horário de " + (it.servico || "atendimento") + " tá confirmado para " + quandoConfirmado(it) + ". Qualquer coisa é só chamar aqui! ✨";
+  }
+  function urlWhatsCliente(it) {
+    var n = telefoneDe(it);
+    if (!n) return "";
+    return "https://wa.me/" + n + "?text=" + encodeURIComponent(msgWhatsCliente(it));
+  }
+  function abrirWhatsApp(it) {
+    var url = urlWhatsCliente(it);
+    if (!url) return;
+    var w = null;
+    try { w = window.open(url, "_blank"); } catch (err) { w = null; }
+    if (!w) {
+      try { (window.top || window).open(url, "_blank"); } catch (err2) {
+        try { (window.top || window).location.href = url; } catch (err3) { location.href = url; }
+      }
+    }
+    if (it.status === "aguardando") confirmarPeloWhats(it);
+  }
+  function confirmarPeloWhats(it) {
+    if (!it || it.status !== "aguardando") return;
+    if (DEMO) {
+      salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "confirmado"; } return x; }));
+      carregar(); return;
+    }
+    apiAuth({ acao: "confirmar", id: it.id, data: it.data || "", horario: it.horario || "", periodo: it.periodo || "" }).then(function (res) {
+      if (res && res.ok) carregar();
+    }).catch(function () {});
+  }
+
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
   function uid() { return "ag-demo-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -65,7 +143,7 @@
     while (dias.length < 3) { d = addDias(d, 1); if (fech.indexOf(d.getDay()) < 0) dias.push(isoLocal(d)); }
     return [
       { id: "ex-1", data: dias[0], horario: "10:00", periodo: "Manhã", cliente: "Lucas (exemplo)", servico: "Tatuagem: Fine line", profissional: "Jho", status: "confirmado", obs: "Exemplo de horário confirmado." },
-      { id: "ex-2", data: dias[0], horario: "15:00", periodo: "Tarde", cliente: "Marina (exemplo)", servico: "Piercing: Orelha: helix", profissional: "Bia", status: "confirmado", obs: "" },
+      { id: "ex-2", data: dias[0], horario: "15:00", periodo: "Tarde", cliente: "Marina (exemplo)", servico: "Piercing: Orelha: helix", profissional: "Bia", status: "confirmado", obs: "WhatsApp: 11 99999-0000" },
       { id: "ex-3", data: dias[1], horario: "", periodo: "Tarde", cliente: "Rafa (exemplo)", servico: "Tatuagem: Antebraço", profissional: "Jho", status: "aguardando", obs: "Pelo site (Ryu). Local: Antebraço. Tamanho: 10–15 cm. Cor: Preto e cinza. Ideia: personagem de anime. Referência pelo WhatsApp." },
       { id: "ex-4", data: dias[2], horario: "", periodo: "Manhã", cliente: "Carol (exemplo)", servico: "Piercing: Nariz – narina (1 furo)", profissional: "Bia", status: "aguardando", obs: "Pelo site (Ryu). Local: Nariz – narina. Furos: 1 furo." }
     ];
@@ -184,9 +262,12 @@
     if (comDia) h += "<p class=\"agenda-dia-lbl\">" + esc(fmtDia(it.data)) + "</p>";
     h += "<div class=\"agenda-item-topo\"><p class=\"agenda-quando\">" + esc(quando(it)) + "</p><p class=\"agenda-prof " + prof + "\">" + esc(it.profissional) + "</p></div>";
     h += "<h4>" + esc(it.cliente) + "</h4><p class=\"agenda-serv\">" + esc(it.servico) + "</p>";
-    if (it.obs) h += "<p class=\"agenda-obs\">" + esc(it.obs) + "</p>";
+    var obsTxt = obsSemTel(it.obs);
+    if (obsTxt) h += "<p class=\"agenda-obs\">" + esc(obsTxt) + "</p>";
     if (agd) h += "<p class=\"agenda-badge\">Aguardando confirmação</p>";
     h += "<div class=\"agenda-item-acoes\">";
+    var tel = telefoneDe(it);
+    if (tel) h += "<a class=\"btn agenda-wa\" data-acao=\"whatsapp\" href=\"" + esc(urlWhatsCliente(it)) + "\" target=\"_blank\" rel=\"noopener noreferrer\">Confirmar no WhatsApp</a>";
     if (agd) h += "<button type=\"button\" class=\"btn ouro\" data-acao=\"confirmar\">✔ Confirmar</button><button type=\"button\" class=\"agenda-recusar\" data-acao=\"recusar\">✖ Recusar</button>";
     h += "<button type=\"button\" class=\"agenda-editar\" data-acao=\"editar\">Editar</button><button type=\"button\" class=\"agenda-apagar\" data-acao=\"apagar\">Apagar</button></div></article>";
     return h;
@@ -214,6 +295,7 @@
     var art = btn.closest(".agenda-item"); if (!art) return;
     var it = achar(art.getAttribute("data-id")); if (!it) return;
     var a = btn.getAttribute("data-acao");
+    if (a === "whatsapp") { e.preventDefault(); abrirWhatsApp(it); return; }
     if (a === "editar") abrirForm(it); if (a === "apagar") apagar(it);
     if (a === "confirmar") abrirConfirmar(it); if (a === "recusar") recusar(it);
   });
@@ -284,7 +366,8 @@
     $("ag-data").value = it ? it.data : isoLocal(ancora < hojeZero() ? hojeZero() : ancora);
     $("ag-horario").value = it ? (it.horario || "") : "";
     $("ag-status").value = it && it.status === "aguardando" ? "aguardando" : "confirmado";
-    $("ag-obs").value = it ? (it.obs || "") : "";
+    if ($("ag-tel")) $("ag-tel").value = it ? (telefoneDe(it).replace(/^55/, "") || "") : "";
+    $("ag-obs").value = it ? obsSemTel(it.obs) : "";
     var per = it ? (it.periodo || "") : "";
     formAg.querySelectorAll("[name=periodo]").forEach(function (r) { r.checked = r.value === per; });
     abrirDlg(dlgForm);
@@ -295,7 +378,8 @@
     e.preventDefault(); $("form-erro").hidden = true;
     var d = { id: $("ag-id").value, cliente: $("ag-cliente").value.trim(), servico: $("ag-servico").value.trim(), profissional: $("ag-prof").value,
       data: $("ag-data").value, horario: $("ag-horario").value, periodo: (formAg.querySelector("[name=periodo]:checked") || {}).value || "",
-      status: $("ag-status").value, obs: $("ag-obs").value.trim() };
+      status: $("ag-status").value, obs: obsComTel($("ag-obs").value.trim(), $("ag-tel") ? $("ag-tel").value : "") };
+    if (d.obs.length > 400) d.obs = d.obs.slice(0, 400);
     if (d.cliente.length < 2) return falhaForm("Escreva o nome do cliente.");
     if (d.servico.length < 2) return falhaForm("Escreva o serviço.");
     if (!d.data) return falhaForm("Escolha o dia.");

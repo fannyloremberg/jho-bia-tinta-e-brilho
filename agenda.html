@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body class="agenda-pag">
 <header class="topo">
@@ -112,6 +112,8 @@
     </fieldset>
     <label for="ag-status">Situação</label>
     <select id="ag-status"><option value="confirmado">Confirmado</option><option value="aguardando">Aguardando</option></select>
+    <label for="ag-tel">WhatsApp do cliente (opcional)</label>
+    <input id="ag-tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="11 9 0000-0000">
     <label for="ag-obs">Observação (opcional)</label>
     <textarea id="ag-obs" maxlength="400" rows="3"></textarea>
     <p id="form-erro" class="agenda-erro" hidden></p>
@@ -154,7 +156,7 @@
   </div>
 </dialog>
 
-<script src="js/config.js?v=11"></script>
-<script src="js/agenda.js?v=11"></script>
+<script src="js/config.js?v=12"></script>
+<script src="js/agenda.js?v=12"></script>
 </body>
 </html>
