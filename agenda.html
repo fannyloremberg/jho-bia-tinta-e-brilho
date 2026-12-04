@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=10">
+<link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body class="agenda-pag">
 <header class="topo">
@@ -145,7 +145,16 @@
   </form>
 </dialog>
 
-<script src="js/config.js?v=10"></script>
-<script src="js/agenda.js?v=10"></script>
+
+<dialog id="dlg-confirma" class="agenda-dlg" aria-labelledby="confirma-msg">
+  <p id="confirma-msg" class="sub"></p>
+  <div class="agenda-dlg-acoes">
+    <button type="button" class="btn ouro" id="confirma-sim">Sim</button>
+    <button type="button" class="agenda-sair" id="confirma-nao">Cancelar</button>
+  </div>
+</dialog>
+
+<script src="js/config.js?v=11"></script>
+<script src="js/agenda.js?v=11"></script>
 </body>
 </html>

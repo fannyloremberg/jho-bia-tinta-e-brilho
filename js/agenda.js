@@ -134,9 +134,16 @@
   });
   $("btn-sair").addEventListener("click", sair);
   $("btn-esquecer").addEventListener("click", function () {
-    if (!window.confirm("Tirar o botão Agenda do site neste celular? Para voltar, é só entrar de novo pela área do estúdio.")) return;
-    try { localStorage.removeItem(LS_DONO); } catch (e) {}
-    sair(); location.href = "index.html";
+    perguntar("Tirar o botão Agenda do site neste celular? Para voltar, é só entrar de novo pela área do estúdio.", "Sim, tirar").then(function (ok) {
+      if (!ok) return;
+      try { localStorage.removeItem(LS_DONO); } catch (e) {}
+      sair();
+      if (document.body.classList.contains("embutida") && window.parent && window.parent !== window) {
+        try { window.parent.postMessage({ jb: "fechar-agenda" }, "*"); } catch (err) {}
+      } else {
+        location.href = "index.html";
+      }
+    });
   });
 
   /* ---------- vista ---------- */
@@ -201,7 +208,7 @@
     });
     $("lista-agenda").innerHTML = html;
   }
-  function achar(id) { return itens.concat(pendentes).filter(function (x) { return x.id === id; })[0]; }
+  function achar(id) { id = String(id || ""); return itens.concat(pendentes).filter(function (x) { return String(x.id) === id; })[0]; }
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-acao]"); if (!btn) return;
     var art = btn.closest(".agenda-item"); if (!art) return;
@@ -210,6 +217,59 @@
     if (a === "editar") abrirForm(it); if (a === "apagar") apagar(it);
     if (a === "confirmar") abrirConfirmar(it); if (a === "recusar") recusar(it);
   });
+
+
+  /* Confirmação na própria página (window.confirm/alert falham ou somem
+     no iframe da agenda no celular: o diálogo nativo é bloqueado e o botão
+     parece não fazer nada). */
+  function fundoDlg(on) {
+    var f = $("agenda-dlg-fundo");
+    if (on) {
+      if (!f) { f = document.createElement("div"); f.id = "agenda-dlg-fundo"; f.className = "agenda-dlg-fundo"; document.body.appendChild(f); }
+      f.hidden = false;
+    } else if (f) f.hidden = true;
+  }
+  function abrirDlg(dlg) {
+    if (!dlg) return;
+    dlg.classList.remove("agenda-dlg-solto");
+    if (typeof dlg.showModal === "function") {
+      try { if (!dlg.open) dlg.showModal(); return; } catch (err) {}
+    }
+    fundoDlg(true);
+    dlg.setAttribute("open", "");
+    dlg.classList.add("agenda-dlg-solto");
+  }
+  function fecharDlg(dlg) {
+    if (!dlg) return;
+    dlg.classList.remove("agenda-dlg-solto");
+    fundoDlg(false);
+    if (typeof dlg.close === "function") {
+      try { if (dlg.open) dlg.close(); return; } catch (err) {}
+    }
+    dlg.removeAttribute("open");
+  }
+  function perguntar(msg, rotuloSim) {
+    return new Promise(function (resolve) {
+      var dlg = $("dlg-confirma"), sim = $("confirma-sim"), nao = $("confirma-nao"), texto = $("confirma-msg");
+      if (!dlg || !sim || !nao || !texto) { resolve(true); return; } // se o HTML falhar, não bloqueia a ação
+      texto.textContent = msg;
+      sim.textContent = rotuloSim || "Sim";
+      function limpar() {
+        sim.removeEventListener("click", ok);
+        nao.removeEventListener("click", cancelar);
+        dlg.removeEventListener("cancel", cancelar);
+        fecharDlg(dlg);
+      }
+      function ok(e) { if (e) e.preventDefault(); limpar(); resolve(true); }
+      function cancelar(e) { if (e) e.preventDefault(); limpar(); resolve(false); }
+      sim.addEventListener("click", ok);
+      nao.addEventListener("click", cancelar);
+      dlg.addEventListener("cancel", cancelar);
+      abrirDlg(dlg);
+      try { sim.focus(); } catch (err) {}
+    });
+  }
+  function aviso(msg) { return perguntar(msg, "Ok"); }
 
   /* ---------- criar / editar ---------- */
   var dlgForm = $("dlg-form"), formAg = $("form-agendamento");
@@ -227,10 +287,10 @@
     $("ag-obs").value = it ? (it.obs || "") : "";
     var per = it ? (it.periodo || "") : "";
     formAg.querySelectorAll("[name=periodo]").forEach(function (r) { r.checked = r.value === per; });
-    dlgForm.showModal();
+    abrirDlg(dlgForm);
   }
   $("btn-novo").onclick = function () { abrirForm(null); };
-  $("btn-cancelar").onclick = function () { dlgForm.close(); };
+  $("btn-cancelar").onclick = function () { fecharDlg(dlgForm); };
   formAg.addEventListener("submit", function (e) {
     e.preventDefault(); $("form-erro").hidden = true;
     var d = { id: $("ag-id").value, cliente: $("ag-cliente").value.trim(), servico: $("ag-servico").value.trim(), profissional: $("ag-prof").value,
@@ -243,21 +303,23 @@
     if (DEMO) {
       var arr = lerDemo();
       if (d.id) arr = arr.map(function (x) { return x.id === d.id ? d : x; }); else { d.id = uid(); arr.push(d); }
-      salvarDemo(arr); dlgForm.close(); carregar(); return;
+      salvarDemo(arr); fecharDlg(dlgForm); carregar(); return;
     }
     var btn = $("btn-salvar"); btn.disabled = true;
     var p = { acao: "salvar" }; Object.keys(d).forEach(function (k) { p[k] = d[k]; }); if (!p.id) delete p.id;
     apiAuth(p).then(function (res) {
       if (!res || !res.ok) return falhaForm((res && res.erro) || "Não foi possível salvar.");
-      dlgForm.close(); carregar();
+      fecharDlg(dlgForm); carregar();
     }).catch(function () { falhaForm("Não foi possível salvar."); }).then(function () { btn.disabled = false; });
   });
   function apagar(it) {
-    if (!window.confirm("Apagar o horário de " + it.cliente + " (" + fmtDia(it.data) + ")?")) return;
-    if (DEMO) { salvarDemo(lerDemo().filter(function (x) { return x.id !== it.id; })); carregar(); return; }
-    apiAuth({ acao: "apagar", id: it.id }).then(function (res) {
-      if (!res || !res.ok) { window.alert((res && res.erro) || "Não foi possível apagar."); return; } carregar();
-    }).catch(function () { window.alert("Não foi possível apagar."); });
+    perguntar("Apagar o horário de " + it.cliente + " (" + fmtDia(it.data) + ")?", "Sim, apagar").then(function (ok) {
+      if (!ok) return;
+      if (DEMO) { salvarDemo(lerDemo().filter(function (x) { return x.id !== it.id; })); carregar(); return; }
+      apiAuth({ acao: "apagar", id: it.id }).then(function (res) {
+        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível apagar."); return; } carregar();
+      }).catch(function () { aviso("Não foi possível apagar."); });
+    });
   }
 
   /* ---------- confirmar / recusar ---------- */
@@ -268,9 +330,9 @@
     $("conf-resumo").textContent = it.cliente + " · " + it.servico + " · " + it.profissional;
     $("conf-data").value = it.data; $("conf-horario").value = it.horario || "";
     formConf.querySelectorAll("[name=periodo]").forEach(function (r) { r.checked = r.value === (it.periodo || ""); });
-    dlgConf.showModal();
+    abrirDlg(dlgConf);
   }
-  $("btn-conf-cancelar").onclick = function () { dlgConf.close(); pendenteConf = null; };
+  $("btn-conf-cancelar").onclick = function () { fecharDlg(dlgConf); pendenteConf = null; };
   formConf.addEventListener("submit", function (e) {
     e.preventDefault(); if (!pendenteConf) return;
     var data = $("conf-data").value, horario = $("conf-horario").value, periodo = (formConf.querySelector("[name=periodo]:checked") || {}).value || "";
@@ -279,19 +341,21 @@
     if (DEMO) {
       var id = pendenteConf.id;
       salvarDemo(lerDemo().map(function (x) { if (x.id !== id) return x; var y = JSON.parse(JSON.stringify(x)); y.data = data; y.horario = horario; y.periodo = periodo; y.status = "confirmado"; return y; }));
-      dlgConf.close(); pendenteConf = null; carregar(); return;
+      fecharDlg(dlgConf); pendenteConf = null; carregar(); return;
     }
     apiAuth({ acao: "confirmar", id: pendenteConf.id, data: data, horario: horario, periodo: periodo }).then(function (res) {
       if (!res || !res.ok) return erroConf((res && res.erro) || "Não foi possível confirmar.");
-      dlgConf.close(); pendenteConf = null; carregar();
+      fecharDlg(dlgConf); pendenteConf = null; carregar();
     }).catch(function () { erroConf("Não foi possível confirmar."); });
   });
   function recusar(it) {
-    if (!window.confirm("Recusar o pedido de " + it.cliente + "?")) return;
-    if (DEMO) { salvarDemo(lerDemo().map(function (x) { if (x.id === it.id) { x.status = "recusado"; } return x; })); carregar(); return; }
-    apiAuth({ acao: "recusar", id: it.id }).then(function (res) {
-      if (!res || !res.ok) { window.alert((res && res.erro) || "Não foi possível recusar."); return; } carregar();
-    }).catch(function () { window.alert("Não foi possível recusar."); });
+    perguntar("Recusar o pedido de " + it.cliente + "?", "Sim, recusar").then(function (ok) {
+      if (!ok) return;
+      if (DEMO) { salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "recusado"; } return x; })); carregar(); return; }
+      apiAuth({ acao: "recusar", id: it.id }).then(function (res) {
+        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível recusar."); return; } carregar();
+      }).catch(function () { aviso("Não foi possível recusar."); });
+    });
   }
 
   /* ---------- início ---------- */

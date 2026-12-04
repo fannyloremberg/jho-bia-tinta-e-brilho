@@ -150,6 +150,9 @@
   addEventListener("keydown", function (e) {
     if (e.key === "Escape" && document.body.classList.contains("agenda-aberta")) fecharAgendaSite();
   });
+  addEventListener("message", function (e) {
+    if (e && e.data && e.data.jb === "fechar-agenda") fecharAgendaSite();
+  });
 
   /* ---------- brilhos dourados no topo ---------- */
   var cv = document.querySelector(".brilhos");
@@ -569,7 +572,7 @@
     voos.hidden = false;
     if (reduz) voos.classList.add("pausado");
     var fino = matchMedia("(max-width:768px)").matches;
-    var nDrag = fino ? 2 : 3;
+    var nDrag = fino ? 5 : 7;
     var nCart = fino ? 3 : 4;
     var lista = [];
     var vooHide = false, vooTick = 0;
@@ -598,22 +601,28 @@
       img.setAttribute("aria-hidden", "true");
       img.draggable = false;
       el.appendChild(img);
-      var tam = fino ? 140 + Math.random() * 40 : 160 + Math.random() * 50;
-      var op = 0.55 + Math.random() * 0.20;
-      var dir = i === 0 ? -1 : 1; // um vai para a esquerda, cabeça na direção do voo (scaleX)
-      var periodo = 25000 + Math.random() * 15000; // 25–40 s por travessia
+      var tam = fino ? 120 + Math.random() * 100 : 150 + Math.random() * 90;
+      var op = 0.75 + Math.random() * 0.15;
+      var dir = i % 2 === 0 ? -1 : 1; // metade para cada lado, cabeça na direção do voo
+      var periodo = 18000 + Math.random() * 17000; // 18–35 s por travessia
       var vx = (reduz ? (innerWidth + tam) / 180000 : (innerWidth + tam) / periodo) * dir;
       el.style.setProperty("--s", Math.round(tam) + "px");
       el.style.setProperty("--o", op.toFixed(2));
+      // "delay negativo": já nascem no meio do caminho, visíveis ao abrir
+      var span = innerWidth + tam + 24;
+      var prog = ((i / nDrag) + Math.random() * 0.12) % 1;
+      var x0 = dir > 0 ? (-tam + prog * span) : (innerWidth - prog * span);
+      var faixa = Math.max(80, innerHeight - 140);
+      var y0 = 50 + (i / Math.max(1, nDrag - 1)) * faixa + (Math.random() - 0.5) * 28;
       lista.push({
         el: el, tipo: "dragao",
-        x: (i + 1) / (nDrag + 1) * Math.max(40, innerWidth - tam) - tam * 0.25,
-        y: 90 + (i * 0.28 + Math.random() * 0.12) * Math.max(80, innerHeight - 220),
+        x: x0,
+        y: Math.max(36, Math.min(innerHeight - 80, y0)),
         s: tam, op: op, dir: dir, vx: vx,
-        amp: reduz ? 3 : 8 + Math.random() * 10,
-        freq: 0.00015 + Math.random() * 0.0002,
+        amp: reduz ? 3 : 10 + Math.random() * 16,
+        freq: 0.00018 + Math.random() * 0.00025,
         ph: Math.random() * 6.28,
-        rot: dir * (1.5 + Math.random() * 3.5)
+        rot: dir * (1.5 + Math.random() * 4)
       });
       voos.appendChild(el);
     }
