@@ -9,7 +9,35 @@
   var FECHADOS = C.DIAS_FECHADOS || [0, 1];
   var reduz = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var vid = document.querySelector(".hero-vid");
-  if (reduz && vid) { vid.pause(); vid.removeAttribute("autoplay"); }
+  var heroPoster = document.querySelector(".hero-poster");
+  function heroCelular() {
+    return matchMedia("(max-aspect-ratio: 1/1)").matches || innerWidth <= 768;
+  }
+  function aplicarHero() {
+    if (!vid) return;
+    var cel = heroCelular();
+    var src = cel ? "video/hero-mobile.mp4" : "video/hero.mp4";
+    var poster = cel ? "video/hero-mobile-poster.jpg" : "video/hero-poster.jpg";
+    if (vid.getAttribute("data-hero") === src) {
+      if (reduz) { vid.pause(); vid.removeAttribute("autoplay"); }
+      return;
+    }
+    vid.setAttribute("data-hero", src);
+    vid.setAttribute("poster", poster);
+    var s = vid.querySelector("source");
+    if (s) s.src = src;
+    vid.src = src;
+    if (heroPoster) heroPoster.src = poster;
+    if (reduz) { vid.pause(); vid.removeAttribute("autoplay"); }
+    else {
+      vid.load();
+      var play = vid.play();
+      if (play && play.catch) play.catch(function () {});
+    }
+  }
+  aplicarHero();
+  addEventListener("resize", aplicarHero);
+  addEventListener("orientationchange", aplicarHero);
 
   var LS_DONO = "jb-dono"; // aparelho do Jho ou da Bia (mostra o botão Agenda)
 
@@ -53,12 +81,50 @@
   ajustaTopo(); addEventListener("resize", ajustaTopo);
 
   /* ---------- ACESSO ESCONDIDO DOS DONOS ----------
-     1) Endereço do site + #area-estudio  -> abre a tela de login da agenda.
-     2) Segurar o dedo no logo do topo por 3 segundos -> abre a tela de login.
-     Depois do primeiro login, o aparelho lembra e mostra o botão "📅 Agenda". */
-  function irAgenda() { location.href = "agenda.html"; }
-  if (/^#(area-estudio|agenda-estudio)$/.test(location.hash)) irAgenda();
-  addEventListener("hashchange", function () { if (location.hash === "#area-estudio") irAgenda(); });
+     1) Endereço do site + #area-estudio  -> abre a agenda DENTRO do site (login, se precisar).
+     2) Segurar o dedo no logo do topo por 3 segundos -> o mesmo.
+     Depois do primeiro login, o aparelho lembra e mostra o botão "📅 Agenda" no menu.
+     O botão abre o painel da agenda no próprio site (não troca de página). */
+  var painelAg = document.getElementById("painel-agenda");
+  var frameAg = document.getElementById("agenda-frame");
+  function mostrarBotoesDono() {
+    var dono = "";
+    try { dono = localStorage.getItem(LS_DONO) || ""; } catch (e) {}
+    var eh = dono === "Jho" || dono === "Bia";
+    document.body.classList.toggle("dono", eh);
+    var btn = document.getElementById("btn-agenda-dono");
+    var mi = document.querySelector(".menu-agenda");
+    if (btn) btn.hidden = !eh;
+    if (mi) mi.hidden = !eh;
+    ajustaTopo();
+  }
+  function fecharAgendaSite() {
+    if (!painelAg) return;
+    painelAg.hidden = true;
+    document.body.classList.remove("agenda-aberta");
+    if (/^#(area-estudio|agenda-estudio|agenda)$/.test(location.hash)) {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    }
+  }
+  function abrirAgendaSite() {
+    if (!painelAg || !frameAg) return;
+    if (!frameAg.getAttribute("src") || frameAg.getAttribute("src") === "about:blank") {
+      frameAg.src = "agenda.html?embutida=1";
+    }
+    painelAg.hidden = false;
+    document.body.classList.add("agenda-aberta");
+    menuAberto(false);
+    var rp = document.getElementById("ryu-painel"), rb = document.getElementById("ryu-btn"), re = document.getElementById("ryu");
+    if (rp) rp.hidden = true;
+    if (re) re.classList.remove("aberto");
+    if (rb) rb.setAttribute("aria-expanded", "false");
+    ajustaTopo();
+  }
+  function irAgenda(e) { if (e && e.preventDefault) e.preventDefault(); abrirAgendaSite(); }
+  if (/^#(area-estudio|agenda-estudio|agenda)$/.test(location.hash)) abrirAgendaSite();
+  addEventListener("hashchange", function () {
+    if (/^#(area-estudio|agenda-estudio|agenda)$/.test(location.hash)) abrirAgendaSite();
+  });
   var marca = document.getElementById("marca"), segTm = null, segurou = false;
   function iniciaSegurar() {
     segurou = false; clearTimeout(segTm);
@@ -69,15 +135,21 @@
   marca.addEventListener("pointerdown", iniciaSegurar);
   ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) { marca.addEventListener(ev, paraSegurar); });
   marca.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-  marca.addEventListener("click", function (e) { if (segurou) e.preventDefault(); });
-
-  var dono = "";
-  try { dono = localStorage.getItem(LS_DONO) || ""; } catch (e) {}
-  if (dono === "Jho" || dono === "Bia") {
-    document.body.classList.add("dono");
-    document.getElementById("btn-agenda-dono").hidden = false;
-    document.querySelector(".menu-agenda").hidden = false;
-  }
+  marca.addEventListener("click", function (e) {
+    if (segurou) e.preventDefault();
+    if (document.body.classList.contains("agenda-aberta") && !segurou) fecharAgendaSite();
+  });
+  mostrarBotoesDono();
+  addEventListener("storage", function (e) { if (e.key === LS_DONO) mostrarBotoesDono(); });
+  var btnAg = document.getElementById("btn-agenda-dono");
+  if (btnAg) btnAg.addEventListener("click", irAgenda);
+  var linkMenuAg = document.querySelector(".menu-agenda a");
+  if (linkMenuAg) linkMenuAg.addEventListener("click", irAgenda);
+  var btnFecharAg = document.getElementById("fechar-agenda");
+  if (btnFecharAg) btnFecharAg.addEventListener("click", fecharAgendaSite);
+  addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && document.body.classList.contains("agenda-aberta")) fecharAgendaSite();
+  });
 
   /* ---------- brilhos dourados no topo ---------- */
   var cv = document.querySelector(".brilhos");
@@ -497,7 +569,7 @@
     voos.hidden = false;
     if (reduz) voos.classList.add("pausado");
     var fino = matchMedia("(max-width:700px)").matches;
-    var nDrag = fino ? 5 : 7;
+    var nDrag = fino ? 4 : 5;
     var nCart = fino ? 3 : 4;
     var cores = ["prata", "carmim", "roxo", "ouro"];
     var lista = [];
@@ -522,15 +594,16 @@
       var el = document.createElement("span");
       var cor = cores[i % cores.length];
       el.className = "voo dragao " + cor + (i % 2 ? " alt" : "");
-      el.innerHTML = "<i></i>";
-      var tam = fino ? 44 + Math.random() * 28 : 40 + Math.random() * 36;
-      var op = fino ? 0.46 + Math.random() * 0.16 : 0.40 + Math.random() * 0.16;
+      var modelo = document.querySelector(i % 2 ? "#voos-modelos .modelo-dragao.alt" : "#voos-modelos .modelo-dragao:not(.alt)");
+      if (modelo) el.appendChild(modelo.cloneNode(true));
+      else el.innerHTML = "<i></i>";
+      var tam = fino ? 52 + Math.random() * 18 : 56 + Math.random() * 20;
+      var op = fino ? 0.36 + Math.random() * 0.14 : 0.34 + Math.random() * 0.14;
       var dir = Math.random() < 0.5 ? 1 : -1;
       var vx = (reduz ? 0.04 + Math.random() * 0.05 : 0.18 + Math.random() * 0.28) * dir;
       el.style.setProperty("--s", Math.round(tam) + "px");
-      el.style.setProperty("--h", Math.round(tam * 0.52) + "px");
+      el.style.setProperty("--h", Math.round(tam * 170 / 300) + "px");
       el.style.setProperty("--o", op.toFixed(2));
-      if (dir < 0) el.style.transform += ""; // flip later in tick
       lista.push({
         el: el, tipo: "dragao",
         x: 8 + Math.random() * Math.max(24, innerWidth - tam - 16),

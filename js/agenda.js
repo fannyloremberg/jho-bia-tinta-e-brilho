@@ -2,6 +2,7 @@
    Fala com o Google Apps Script (planilha). Sem URL em js/config.js = modo demonstração. */
 (function () {
   "use strict";
+  if (/(?:^|[?&])embutida=1(?:&|$)/.test(location.search)) document.body.classList.add("embutida");
   var C = window.CONFIG || {};
   var URL = String(C.AGENDA_WEB_APP_URL || "").trim();
   var DEMO = !URL;
