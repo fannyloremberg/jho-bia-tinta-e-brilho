@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80" fill="currentColor">
+  <!-- wing, clearly above the body -->
+  <path d="M68 34 L54 6 L62 16 L70 2 L76 18 L94 6 L82 36 Z"/>
+  <!-- hind leg -->
+  <path d="M58 50 L70 74 L54 60 Z"/>
+  <!-- small foreleg -->
+  <path d="M92 42 L100 56 L90 48 Z"/>
+  <!-- sinuous body + tail -->
+  <path d="M12 56 C24 28 46 52 64 40 C76 32 86 34 98 30 C104 36 92 44 80 48 C62 56 44 36 28 58 C22 50 14 60 12 56Z"/>
+  <!-- neck + head + horns + snout -->
+  <path d="M98 30 C108 22 118 24 126 28
+           L122 10 L132 22
+           L140 6 L138 24
+           L158 30 L150 36
+           L160 42 L146 42
+           L148 52 L132 42
+           C120 46 108 40 98 32Z"/>
+  <circle cx="136" cy="32" r="2.4" fill="#0b090d"/>
+</svg>

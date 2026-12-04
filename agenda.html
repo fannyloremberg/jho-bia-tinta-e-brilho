@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Agenda · Jho &amp; Bia</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b090d">
+<link rel="icon" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=7">
+</head>
+<body class="agenda-pag">
+<header class="topo">
+  <a href="index.html" class="marca" aria-label="Voltar ao site Jho e Bia">
+    <img src="img/dragao.webp" alt="" width="36" height="61">
+    <span class="marca-txt"><b>Jho &amp; Bia</b><small>Agenda</small></span>
+  </a>
+  <a class="btn vidro mini-cta" href="index.html">Ver o site</a>
+</header>
+
+<main class="agenda-main">
+  <div id="agenda-aviso" class="agenda-aviso" hidden></div>
+
+  <!-- LOGIN -->
+  <section id="tela-entrar" class="agenda-card" aria-labelledby="entrar-titulo">
+    <h1 id="entrar-titulo">Área do estúdio</h1>
+    <p class="sub">Escolha o seu nome e digite a sua senha.</p>
+    <form id="form-entrar" novalidate>
+      <fieldset>
+        <legend>Quem está entrando?</legend>
+        <div class="agenda-quem">
+          <label class="agenda-quem-op"><input type="radio" name="nome" value="Jho"><span>Jho</span></label>
+          <label class="agenda-quem-op bia"><input type="radio" name="nome" value="Bia"><span>Bia</span></label>
+        </div>
+      </fieldset>
+      <label for="senha">Senha</label>
+      <input id="senha" name="senha" type="password" autocomplete="current-password" maxlength="80">
+      <label class="lembrar"><input type="checkbox" id="lembrar" checked> Lembrar neste celular</label>
+      <p id="entrar-erro" class="agenda-erro" hidden></p>
+      <button type="submit" class="btn ouro" id="btn-entrar">Entrar</button>
+    </form>
+  </section>
+
+  <!-- AGENDA -->
+  <section id="tela-agenda" hidden>
+    <div class="agenda-barra">
+      <p class="agenda-ola">Olá, <strong id="nome-sessao"></strong> 🐉</p>
+      <div class="agenda-barra-acoes">
+        <button type="button" class="btn ouro mini-cta" id="btn-novo">+ Novo horário</button>
+        <button type="button" class="agenda-sair" id="btn-sair">Sair</button>
+      </div>
+    </div>
+
+    <section class="agenda-pendentes" id="pendentes" hidden aria-labelledby="pend-titulo">
+      <h2 id="pend-titulo">⏳ Pedidos aguardando confirmação</h2>
+      <div id="lista-pendentes"></div>
+    </section>
+
+    <div class="agenda-legendas" aria-label="Cores">
+      <span class="agenda-leg jho">Jho · tatuagem</span>
+      <span class="agenda-leg bia">Bia · piercing</span>
+      <span class="agenda-leg agd">Aguardando</span>
+    </div>
+
+    <div class="agenda-nav">
+      <div class="agenda-vistas">
+        <button type="button" id="vista-dia" aria-pressed="false">Dia</button>
+        <button type="button" id="vista-semana" aria-pressed="true">Semana</button>
+      </div>
+      <div class="agenda-filtro">
+        <button type="button" id="filtro-todos" aria-pressed="true">Todos</button>
+        <button type="button" id="filtro-meus" aria-pressed="false">Só os meus</button>
+      </div>
+      <div class="agenda-periodo">
+        <button type="button" id="nav-ant" aria-label="Anterior">◀</button>
+        <p id="periodo-titulo"></p>
+        <button type="button" id="nav-prox" aria-label="Próximo">▶</button>
+      </div>
+      <button type="button" class="agenda-hoje" id="nav-hoje">Hoje</button>
+    </div>
+
+    <div id="lista-agenda" aria-live="polite"></div>
+    <button type="button" class="agenda-esquecer" id="btn-esquecer">Tirar o botão Agenda deste celular</button>
+  </section>
+</main>
+
+<dialog id="dlg-form" class="agenda-dlg" aria-labelledby="dlg-titulo">
+  <form id="form-agendamento" method="dialog" novalidate>
+    <h2 id="dlg-titulo">Novo horário</h2>
+    <input type="hidden" id="ag-id">
+    <label for="ag-cliente">Nome do cliente</label>
+    <input id="ag-cliente" type="text" maxlength="80" autocomplete="off">
+    <label for="ag-servico">Serviço</label>
+    <input id="ag-servico" type="text" list="lista-servicos" maxlength="80">
+    <datalist id="lista-servicos"></datalist>
+    <label for="ag-prof">Com quem</label>
+    <select id="ag-prof"><option value="Jho">Jho (tatuagem)</option><option value="Bia">Bia (piercing)</option></select>
+    <label for="ag-data">Dia</label>
+    <input id="ag-data" type="date">
+    <label for="ag-horario">Horário</label>
+    <input id="ag-horario" type="time">
+    <fieldset class="agenda-periodos">
+      <legend>Período (se ainda não tiver horário certo)</legend>
+      <label><input type="radio" name="periodo" value=""> Nenhum</label>
+      <label><input type="radio" name="periodo" value="Manhã"> Manhã</label>
+      <label><input type="radio" name="periodo" value="Tarde"> Tarde</label>
+      <label><input type="radio" name="periodo" value="Noite"> Noite</label>
+    </fieldset>
+    <label for="ag-status">Situação</label>
+    <select id="ag-status"><option value="confirmado">Confirmado</option><option value="aguardando">Aguardando</option></select>
+    <label for="ag-obs">Observação (opcional)</label>
+    <textarea id="ag-obs" maxlength="400" rows="3"></textarea>
+    <p id="form-erro" class="agenda-erro" hidden></p>
+    <div class="agenda-dlg-acoes">
+      <button type="submit" class="btn ouro" id="btn-salvar">Salvar</button>
+      <button type="button" class="agenda-sair" id="btn-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-confirmar" class="agenda-dlg" aria-labelledby="conf-titulo">
+  <form id="form-confirmar" method="dialog" novalidate>
+    <h2 id="conf-titulo">Confirmar horário</h2>
+    <p id="conf-resumo" class="sub"></p>
+    <label for="conf-data">Dia</label>
+    <input id="conf-data" type="date">
+    <label for="conf-horario">Horário (pode ajustar)</label>
+    <input id="conf-horario" type="time">
+    <fieldset class="agenda-periodos">
+      <legend>Período</legend>
+      <label><input type="radio" name="periodo" value=""> Nenhum</label>
+      <label><input type="radio" name="periodo" value="Manhã"> Manhã</label>
+      <label><input type="radio" name="periodo" value="Tarde"> Tarde</label>
+      <label><input type="radio" name="periodo" value="Noite"> Noite</label>
+    </fieldset>
+    <p id="conf-erro" class="agenda-erro" hidden></p>
+    <div class="agenda-dlg-acoes">
+      <button type="submit" class="btn ouro">✔ Confirmar</button>
+      <button type="button" class="agenda-sair" id="btn-conf-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="js/config.js?v=7"></script>
+<script src="js/agenda.js?v=7"></script>
+</body>
+</html>

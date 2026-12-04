@@ -1,0 +1,133 @@
+GUIA DA AGENDA — JHO & BIA · TINTA E BRILHO
+============================================
+
+Este passo a passo é para a Fanny. Não precisa saber programar.
+Faça no computador, com calma, um passo de cada vez.
+É o MESMO jeito que foi feito no Studio Vilela, mas com uma
+planilha NOVA, só do Jho e da Bia (não mexa na do Studio Vilela).
+
+Resumo:
+  1) Criar uma planilha nova no Google.
+  2) Colar o código pronto e criar as senhas do Jho e da Bia.
+  3) Publicar como "App da Web" e copiar a URL.
+  4) Colar a URL no arquivo js/config.js do site.
+
+Enquanto a URL não for colada, a agenda funciona em MODO
+DEMONSTRAÇÃO (dados de exemplo, nada é gravado de verdade).
+
+
+1. Crie a planilha
+------------------
+1. Abra https://sheets.google.com (com o Gmail que vai cuidar do estúdio).
+2. Clique em "Em branco".
+3. Clique em "Planilha sem título" e escreva: Agenda Jho & Bia
+
+
+2. Cole o código (o "motor" da agenda)
+--------------------------------------
+1. Na planilha, clique em Extensões > Apps Script.
+2. Apague tudo o que aparecer (Ctrl+A e Delete).
+3. Abra o arquivo apps-script/Code.gs desta pasta do site,
+   copie TUDO e cole lá.
+4. Clique no disquete (Salvar). Se pedir nome: Agenda Jho & Bia
+
+
+3. Crie as senhas (cada um tem a sua)
+-------------------------------------
+As senhas NÃO ficam no site. Ficam escondidas no Google.
+
+1. No Apps Script, à esquerda, clique na engrenagem
+   (Configurações do projeto).
+2. Role até "Propriedades do script" > "Adicionar propriedade do script".
+3. Crie DUAS propriedades:
+     Propriedade: SENHA_JHO   Valor: (a senha que o Jho vai usar)
+     Propriedade: SENHA_BIA   Valor: (a senha que a Bia vai usar)
+   Escreva o nome exatamente assim, em maiúsculas, sem acento.
+   Não use a senha do Gmail.
+4. Clique em "Salvar propriedades do script".
+
+
+4. Publique o App da Web
+------------------------
+1. Volte ao Editor (ícone < > à esquerda).
+2. Lá em cima, à direita: Implantar > Nova implantação.
+3. Na engrenagem de "Selecionar tipo", escolha "App da Web".
+4. Preencha:
+     Descrição: Agenda Jho & Bia
+     Executar como: Eu
+     Quem pode acessar: Qualquer pessoa
+5. Clique em Implantar.
+6. O Google pede autorização: Autorizar acesso > escolha a conta >
+   se aparecer "Este app não foi verificado", clique em "Avançado" >
+   "Acessar Agenda Jho & Bia (não seguro)" > Permitir.
+   É normal: o app é seu, acabou de ser criado.
+7. Copie a "URL do app da Web" (começa com
+   https://script.google.com/macros/s/ e termina com /exec).
+
+
+5. Cole a URL no site
+---------------------
+1. Abra o arquivo js/config.js.
+2. Ache a linha:   AGENDA_WEB_APP_URL: ""
+3. Cole a URL entre as aspas:
+     AGENDA_WEB_APP_URL: "https://script.google.com/macros/s/XXXX/exec"
+4. Salve. Depois o site precisa ser publicado de novo com esse arquivo.
+
+
+6. Como o Jho e a Bia entram na agenda (acesso escondido)
+---------------------------------------------------------
+Os clientes NUNCA veem o botão da agenda. Para liberar no celular
+do Jho ou da Bia, só na PRIMEIRA vez:
+
+  Jeito 1: abra o site e coloque #area-estudio no final do endereço.
+           Exemplo: https://ENDEREÇO-DO-SITE/#area-estudio
+  Jeito 2: no site, SEGURE o dedo no dragão/nome "Jho & Bia" lá no
+           topo por 3 segundos.
+
+Abre a tela "Área do estúdio": toque no nome (Jho ou Bia), digite a
+senha e deixe marcado "Lembrar neste celular".
+
+Pronto! Daí pra frente, nesse celular, aparece um botão grande
+"📅 Agenda" no topo do site. É só tocar.
+(Dica: no celular, dá para "Adicionar à tela inicial" a página
+da agenda e ela vira um ícone, como um aplicativo.)
+
+A cada 30 dias o Google pede a senha de novo (por segurança).
+Para tirar o botão de um celular: na agenda, toque em
+"Tirar o botão Agenda deste celular", lá embaixo.
+
+
+7. No dia a dia
+---------------
+- Quando um cliente faz o pedido com o Ryu e toca em
+  "Enviar no WhatsApp", o WhatsApp do Jho ou da Bia abre com a
+  mensagem pronta E o pedido aparece na agenda, no quadro amarelo
+  "Pedidos aguardando confirmação".
+    ✔ Confirmar: dá para ajustar dia e horário e confirmar.
+    ✖ Recusar: some da agenda (fica na planilha como "recusado").
+- Dá para ver por Dia ou Semana, "Todos" ou "Só os meus",
+  e criar, editar e apagar horários.
+- Cores: vermelho = Jho (tatuagem), roxo = Bia (piercing),
+  dourado = aguardando.
+- Se a internet falhar na hora do pedido, o WhatsApp abre igual.
+
+
+8. Trocar uma senha
+-------------------
+Apps Script > engrenagem > Propriedades do script > mude o valor
+de SENHA_JHO ou SENHA_BIA > Salvar. Não precisa publicar de novo.
+
+Se mudar o arquivo Code.gs: cole o código novo, salve e vá em
+Implantar > Gerenciar implantações > lápis > Versão: "Nova versão"
+> Implantar. A URL continua a mesma.
+
+
+9. Se algo não funcionar
+------------------------
+- "Senha incorreta": confira o nome da propriedade (SENHA_JHO ou
+  SENHA_BIA) e se clicou em Salvar.
+- Continua em demonstração: a URL ainda não está em js/config.js,
+  ou o site não foi publicado de novo.
+- Pedido do Ryu não aparece: a implantação tem que estar como
+  "Qualquer pessoa" e autorizada (passo 4).
+- A aba "Agenda" da planilha é criada sozinha no primeiro pedido.

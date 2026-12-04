@@ -1,0 +1,627 @@
+/* Jho & Bia · Tinta e Brilho — site público + assistente Ryu (por regras, sem IA).
+   Números, horários e endereço ficam em js/config.js. */
+(function () {
+  "use strict";
+  var C = window.CONFIG || {};
+  var WA = { jho: C.WHATSAPP_JHO || "", bia: C.WHATSAPP_BIA || "", pokemon: C.WHATSAPP_POKEMON || C.WHATSAPP_JHO || "" };
+  var INSTA = { jho: C.INSTAGRAM_JHO || "#", bia: C.INSTAGRAM_BIA || "#", pokemon: C.INSTAGRAM_POKEMON || "#" };
+  var NOME = { jho: "Jho", bia: "Bia", pokemon: "JJ TCG" };
+  var FECHADOS = C.DIAS_FECHADOS || [0, 1];
+  var reduz = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var vid = document.querySelector(".hero-vid");
+  if (reduz && vid) { vid.pause(); vid.removeAttribute("autoplay"); }
+
+  var LS_DONO = "jb-dono"; // aparelho do Jho ou da Bia (mostra o botão Agenda)
+
+  function wa(quem, msg) {
+    var n = WA[quem];
+    return "https://wa.me/" + n + (msg ? "?text=" + encodeURIComponent(msg) : "");
+  }
+  function fmtTel(n) { // 5511942766770 -> (11) 94276-6770
+    var d = String(n).replace(/\D/g, "").replace(/^55/, "");
+    return "(" + d.slice(0, 2) + ") " + d.slice(2, d.length - 4) + "-" + d.slice(-4);
+  }
+  function esc(s) {
+    return String(s || "").replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+
+  /* ---------- preencher dados do config ---------- */
+  function msgPadrao(q) {
+    if (q === "pokemon") return "Oi! Vim pelo site Jho & Bia e queria saber quais cartas, ETBs e boxes vocês têm disponíveis, e os valores. 😊";
+    return "Oi, " + NOME[q] + "! Vim pelo site Jho & Bia e queria um orçamento. 😊";
+  }
+  document.querySelectorAll(".js-wa").forEach(function (a) {
+    var q = a.getAttribute("data-quem");
+    a.href = wa(q, msgPadrao(q));
+    if (a.classList.contains("js-num")) a.textContent = fmtTel(WA[q]);
+  });
+  document.querySelectorAll(".js-insta").forEach(function (a) { a.href = INSTA[a.getAttribute("data-quem")]; });
+  document.querySelectorAll("[data-config]").forEach(function (el) { el.textContent = C[el.getAttribute("data-config")] || ""; });
+  var lh = document.getElementById("lista-horas");
+  if (lh) lh.innerHTML = (C.HORARIO || []).map(function (l) { return "<li><span>" + esc(l[0]) + "</span><b>" + esc(l[1]) + "</b></li>"; }).join("");
+  var mapa = document.getElementById("btn-mapa");
+  if (mapa) mapa.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent((C.ENDERECO || "") + ", Brasil");
+
+  /* ---------- menu ---------- */
+  var mb = document.querySelector(".menu-btn"), ul = document.getElementById("menu");
+  function menuAberto(o) { ul.classList.toggle("aberto", !!o); mb.setAttribute("aria-expanded", o ? "true" : "false"); }
+  mb.addEventListener("click", function () { menuAberto(!ul.classList.contains("aberto")); });
+  ul.addEventListener("click", function (e) { if (e.target.tagName === "A") menuAberto(false); });
+  function ajustaTopo() { document.documentElement.style.setProperty("--topo-h", document.querySelector(".topo").offsetHeight + "px"); }
+  ajustaTopo(); addEventListener("resize", ajustaTopo);
+
+  /* ---------- ACESSO ESCONDIDO DOS DONOS ----------
+     1) Endereço do site + #area-estudio  -> abre a tela de login da agenda.
+     2) Segurar o dedo no logo do topo por 3 segundos -> abre a tela de login.
+     Depois do primeiro login, o aparelho lembra e mostra o botão "📅 Agenda". */
+  function irAgenda() { location.href = "agenda.html"; }
+  if (/^#(area-estudio|agenda-estudio)$/.test(location.hash)) irAgenda();
+  addEventListener("hashchange", function () { if (location.hash === "#area-estudio") irAgenda(); });
+  var marca = document.getElementById("marca"), segTm = null, segurou = false;
+  function iniciaSegurar() {
+    segurou = false; clearTimeout(segTm);
+    marca.classList.add("segurando");
+    segTm = setTimeout(function () { segurou = true; marca.classList.remove("segurando"); irAgenda(); }, 3000);
+  }
+  function paraSegurar() { clearTimeout(segTm); marca.classList.remove("segurando"); }
+  marca.addEventListener("pointerdown", iniciaSegurar);
+  ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) { marca.addEventListener(ev, paraSegurar); });
+  marca.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  marca.addEventListener("click", function (e) { if (segurou) e.preventDefault(); });
+
+  var dono = "";
+  try { dono = localStorage.getItem(LS_DONO) || ""; } catch (e) {}
+  if (dono === "Jho" || dono === "Bia") {
+    document.body.classList.add("dono");
+    document.getElementById("btn-agenda-dono").hidden = false;
+    document.querySelector(".menu-agenda").hidden = false;
+  }
+
+  /* ---------- brilhos dourados no topo ---------- */
+  var cv = document.querySelector(".brilhos");
+  if (cv && !reduz) {
+    var cx = cv.getContext("2d"), P = [], W, H;
+    var rs = function () { W = cv.width = cv.offsetWidth; H = cv.height = cv.offsetHeight; };
+    rs(); addEventListener("resize", rs);
+    for (var i = 0; i < 38; i++) P.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.6 + .5, v: Math.random() * .0006 + .0002, f: Math.random() * 6 });
+    (function loop(t) {
+      cx.clearRect(0, 0, W, H);
+      P.forEach(function (p) {
+        p.y -= p.v; if (p.y < 0) p.y = 1;
+        var a = .3 + .5 * Math.abs(Math.sin(t / 900 + p.f));
+        cx.beginPath(); cx.fillStyle = "rgba(246,222,150," + a + ")"; cx.shadowColor = "#f6de96"; cx.shadowBlur = 8;
+        cx.arc(p.x * W, p.y * H, p.r, 0, 6.283); cx.fill();
+      });
+      requestAnimationFrame(loop);
+    })(0);
+  }
+
+  /* ---------- portfólio: abas + lightbox ---------- */
+  var abas = { jho: document.getElementById("aba-jho"), bia: document.getElementById("aba-bia") };
+  function mostraAba(q) {
+    ["jho", "bia"].forEach(function (k) {
+      abas[k].setAttribute("aria-selected", k === q ? "true" : "false");
+      document.getElementById("galeria-" + k).hidden = k !== q;
+    });
+  }
+  abas.jho.addEventListener("click", function () { mostraAba("jho"); });
+  abas.bia.addEventListener("click", function () { mostraAba("bia"); });
+
+  var lb = document.getElementById("lightbox"), lbImg = document.getElementById("lb-img"), lbTxt = document.getElementById("lb-txt");
+  var fotosAtuais = [], idx = 0;
+  function abreFoto(i) {
+    idx = (i + fotosAtuais.length) % fotosAtuais.length;
+    var im = fotosAtuais[idx];
+    lbImg.src = im.src; lbImg.alt = im.alt; lbTxt.textContent = im.alt;
+  }
+  document.querySelectorAll(".galeria").forEach(function (g) {
+    g.addEventListener("click", function (e) {
+      var b = e.target.closest(".foto"); if (!b) return;
+      fotosAtuais = Array.prototype.slice.call(g.querySelectorAll("img"));
+      abreFoto(fotosAtuais.indexOf(b.querySelector("img")));
+      lb.showModal();
+    });
+  });
+  document.getElementById("lb-ant").onclick = function () { abreFoto(idx - 1); };
+  document.getElementById("lb-prox").onclick = function () { abreFoto(idx + 1); };
+  document.getElementById("lb-fechar").onclick = function () { lb.close(); };
+  lb.addEventListener("click", function (e) { if (e.target === lb) lb.close(); });
+  var tx0 = null;
+  lb.addEventListener("touchstart", function (e) { tx0 = e.touches[0].clientX; }, { passive: true });
+  lb.addEventListener("touchend", function (e) {
+    if (tx0 === null) return; var dx = e.changedTouches[0].clientX - tx0; tx0 = null;
+    if (Math.abs(dx) > 50) abreFoto(idx + (dx < 0 ? 1 : -1));
+  });
+
+  /* =====================================================================
+     RYU — assistente. Pergunta: tatuagem (Jho) ou piercing (Bia),
+     local no corpo, tamanho (tattoo) ou quantidade de furos (piercing),
+     nome, dia e período. Abre o WhatsApp certo com a mensagem pronta
+     e grava o pedido na agenda como "aguardando" (detalhes no campo obs).
+     ===================================================================== */
+  var painel = document.getElementById("ryu-painel"), rbtn = document.getElementById("ryu-btn");
+  var rtxt = document.getElementById("ryu-txt"), rbox = document.getElementById("ryu-botoes"), rpasso = document.getElementById("ryu-passo");
+  var ryuEl = document.getElementById("ryu");
+
+  var LOCAIS_TATTOO = ["Braço", "Antebraço", "Mão", "Perna", "Panturrilha", "Costas", "Peito", "Costela", "Pescoço", "Pé", "Outro"];
+  var LOCAIS_PIERCING = ["Orelha – lóbulo", "Hélix", "Tragus", "Conch", "Daith", "Nariz – narina", "Septo", "Sobrancelha", "Lábio", "Umbigo", "Língua", "Outro"];
+  var TAMANHOS_TATTOO = ["até 5 cm", "5–10 cm", "10–15 cm", "15–20 cm", "maior que 20 cm", "Não sei"];
+  var ped = null, passo = "";
+
+  function abrirRyu(o) {
+    painel.hidden = !o; ryuEl.classList.toggle("aberto", !!o);
+    rbtn.setAttribute("aria-expanded", o ? "true" : "false");
+    if (o) menuAberto(false);
+  }
+  /* o balãozinho "Fala comigo!" some depois de alguns segundos ou quando a pessoa rola a página */
+  function someBalao() { ryuEl.classList.add("sem-balao"); }
+  setTimeout(someBalao, 7000);
+  addEventListener("scroll", function () { if (scrollY > 300) someBalao(); }, { passive: true });
+  rbtn.addEventListener("click", function () { if (painel.hidden) { abrirRyu(true); menu(); } else abrirRyu(false); });
+  document.getElementById("ryu-fechar").addEventListener("click", function () { abrirRyu(false); });
+
+  function botao(txt, fn, cls) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = txt;
+    if (cls) b.className = cls; b.addEventListener("click", fn); rbox.appendChild(b); return b;
+  }
+  function tela(texto, rotuloPasso) {
+    rtxt.textContent = texto; rbox.innerHTML = "";
+    rpasso.hidden = !rotuloPasso; rpasso.textContent = rotuloPasso || "";
+    painel.querySelector(".rp-corpo").scrollTop = 0;
+  }
+
+  function menu() {
+    tela("E aí! Eu sou o Ryu, o dragão que cuida do estúdio 🐉✨\nComo posso te ajudar hoje?");
+    botao("📅 Quero agendar", function () { iniciar(); }, "principal");
+    botao("🖋️ Tatuagem com o Jho", function () { iniciar("jho"); }, "jho-op");
+    botao("💎 Piercing com a Bia", function () { iniciar("bia"); }, "bia-op");
+    botao("🃏 Cartas Pokémon", pokemon, "poke-op");
+    botao("💬 Quanto custa?", preco);
+    botao("🕐 Horário", horario);
+    botao("📍 Onde fica", onde);
+  }
+  function pokemon() {
+    tela("O universo de Pokémon TCG em suas mãos! ✨\nNo JJ TCG Shop tem cartas avulsas, ETBs e boxes seladas, com entrega na região de São Roque. O valor e o que está disponível a gente consulta pelo WhatsApp, combinado?");
+    linkWa("pokemon", "📲 WhatsApp da loja de cartas", msgPadrao("pokemon"));
+    var a = document.createElement("a"); a.href = INSTA.pokemon; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = "Instagram @j.jtcg"; rbox.appendChild(a);
+    botao("← Voltar", menu, "voltar");
+  }
+  function preco() {
+    tela("Cada trabalho é único, então o orçamento é feito direitinho pelo WhatsApp, combinado com o artista. Com quem você quer falar?");
+    linkWa("jho", "WhatsApp do Jho (tatuagem)", "Oi, Jho! Vim pelo site e queria um orçamento de tatuagem. 😊");
+    linkWa("bia", "WhatsApp da Bia (piercing)", "Oi, Bia! Vim pelo site e queria um orçamento de piercing. 😊");
+    botao("← Voltar", menu, "voltar");
+  }
+  function horario() {
+    tela((C.HORARIO_RESUMO || "") + "\nQuer que eu monte o seu pedido de horário?");
+    botao("📅 Quero agendar", function () { iniciar(); }, "principal");
+    botao("← Voltar", menu, "voltar");
+  }
+  function onde() {
+    tela("A gente fica na " + String(C.ENDERECO || "").replace("R. ", "Rua ") + ". É o mesmo endereço do Studio Vilela, tudo em família 💛");
+    var a = document.createElement("a"); a.href = mapa ? mapa.href : "#"; a.target = "_blank"; a.rel = "noopener";
+    a.className = "principal"; a.textContent = "📍 Abrir o mapa"; rbox.appendChild(a);
+    botao("← Voltar", menu, "voltar");
+  }
+  function linkWa(q, txt, msg) {
+    var a = document.createElement("a"); a.className = "wa"; a.target = "_blank"; a.rel = "noopener";
+    a.href = wa(q, msg); a.textContent = txt; rbox.appendChild(a); return a;
+  }
+
+  /* ----- pedido passo a passo ----- */
+  function ordem() {
+    if (ped && ped.quem === "jho") return ["local", "tamanho", "ideia", "nome", "data", "periodo", "resumo"];
+    if (ped && ped.quem === "bia") return ["local", "furos", "nome", "data", "periodo", "resumo"];
+    return ["area"];
+  }
+  function rotulo() { var o = ordem(); var i = o.indexOf(passo); return "Passo " + (i + 1) + " de " + o.length; }
+  function pedidoEmBranco(quem) {
+    return { quem: quem || "", local: "", localOutro: false, tamanho: "", cor: "", ideia: "", furos: "", nome: "", data: "", periodo: "", hora: "", viaArea: !quem };
+  }
+  function iniciar(quem) {
+    ped = pedidoEmBranco(quem);
+    abrirRyu(true);
+    passo = quem ? "local" : "area"; render();
+  }
+  function ir(p) { passo = p; render(); }
+  function voltar() {
+    var o = ordem(), i = o.indexOf(passo);
+    if (i <= 0) {
+      if (ped && ped.viaArea && passo !== "area") { ir("area"); return; }
+      menu(); return;
+    }
+    ir(o[i - 1]);
+  }
+  function cortarTxt(s, n) {
+    s = String(s || "").trim();
+    return s.length > n ? s.slice(0, n - 1).trim() + "…" : s;
+  }
+  function rotuloFuros(v) {
+    if (v === "1") return "1 furo";
+    if (v === "4+") return "4 ou mais furos";
+    return v ? v + " furos" : "";
+  }
+  function servicoNome() {
+    if (ped.quem === "jho") return cortarTxt("Tatuagem: " + ped.local, 80);
+    return cortarTxt("Piercing: " + ped.local + " (" + rotuloFuros(ped.furos) + ")", 80);
+  }
+  function obsPedido() {
+    var p = ["Pelo site (Ryu)."];
+    if (ped.quem === "jho") {
+      p.push("Local: " + ped.local + ".");
+      p.push("Tamanho: " + ped.tamanho + ".");
+      if (ped.cor) p.push("Cor: " + ped.cor + ".");
+      if (ped.ideia) p.push("Ideia: " + ped.ideia + ".");
+      p.push("Referência pelo WhatsApp.");
+    } else {
+      p.push("Local: " + ped.local + ".");
+      p.push("Furos: " + rotuloFuros(ped.furos) + ".");
+    }
+    return cortarTxt(p.join(" "), 400);
+  }
+
+  function chips(lista, escolhido, onPick, clsExtra) {
+    var g = document.createElement("div"); g.className = "rp-chips" + (clsExtra ? " " + clsExtra : "");
+    lista.forEach(function (t) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = t;
+      if (t === escolhido) { b.classList.add("escolhido"); b.setAttribute("aria-pressed", "true"); }
+      else b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", function () { onPick(t); });
+      g.appendChild(b);
+    });
+    rbox.appendChild(g);
+    return g;
+  }
+
+  function campo(labelTxt, tipo, valor, attrs, onOk, okTxt, opcional) {
+    var wrap = document.createElement("div"); wrap.className = "rp-campo";
+    var id = "rp-in-" + passo + (rbox.querySelectorAll(".rp-campo").length ? "-" + rbox.querySelectorAll(".rp-campo").length : "");
+    wrap.innerHTML = "<label for=\"" + id + "\">" + esc(labelTxt) + "</label>" +
+      (tipo === "textarea" ? "<textarea id=\"" + id + "\" maxlength=\"180\"></textarea>" : "<input id=\"" + id + "\" type=\"" + tipo + "\">") +
+      "<p class=\"rp-erro\" hidden></p>";
+    rbox.appendChild(wrap);
+    var inp = wrap.querySelector(tipo === "textarea" ? "textarea" : "input"), err = wrap.querySelector(".rp-erro");
+    inp.value = valor || "";
+    Object.keys(attrs || {}).forEach(function (k) { inp.setAttribute(k, attrs[k]); });
+    function ok() {
+      var r = onOk(inp.value.trim());
+      if (r) { err.hidden = false; err.textContent = r; inp.focus(); }
+    }
+    if (tipo !== "textarea") inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); ok(); } });
+    botao(okTxt || "Continuar ▶", ok, "principal");
+    if (opcional) botao("Pular esta parte", function () { onOk(""); });
+    setTimeout(function () { try { inp.focus({ preventScroll: true }); } catch (e) {} }, 50);
+    return inp;
+  }
+
+  /* datas */
+  function hojeZero() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+  function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function parseISO(v) { var p = String(v || "").split("-"); if (p.length !== 3) return null; var d = new Date(+p[0], +p[1] - 1, +p[2]); return isNaN(d) ? null : d; }
+  function fechado(d) { return FECHADOS.indexOf(d.getDay()) >= 0; }
+  function fmtData(v) { var d = parseISO(v); return d ? d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }) : v; }
+  function proximosDias(n) {
+    var out = [], d = hojeZero();
+    while (out.length < n) { d.setDate(d.getDate() + 1); if (!fechado(d)) out.push(new Date(d.getTime())); }
+    return out;
+  }
+  function errData(v) {
+    var d = parseISO(v);
+    if (!d) return "Escolha um dia, por favor.";
+    if (d < hojeZero()) return "Escolha um dia a partir de hoje.";
+    if (fechado(d)) return "Nesse dia o estúdio fecha. " + (C.HORARIO_RESUMO || "");
+    return "";
+  }
+  function quando() { return [ped.periodo, ped.hora ? ped.hora.replace(":", "h") : ""].filter(Boolean).join(" · ") || "A combinar"; }
+
+  function msgWhats() {
+    var nome = NOME[ped.quem];
+    var l = ["Oi, " + nome + "! 🐉", "", "Meu nome é " + ped.nome + ". Vim pelo site Jho & Bia · Tinta e Brilho e queria agendar " + (ped.quem === "jho" ? "uma tatuagem" : "um piercing") + " com você.", ""];
+    if (ped.quem === "jho") {
+      l.push("Local no corpo: " + ped.local);
+      l.push("Tamanho: " + ped.tamanho);
+      if (ped.cor) l.push("Cor: " + ped.cor);
+      if (ped.ideia) l.push("Ideia: " + ped.ideia);
+      l.push("Posso te mandar a foto de referência por aqui.");
+    } else {
+      l.push("Local: " + ped.local);
+      l.push("Quantos furos: " + rotuloFuros(ped.furos));
+    }
+    l.push("", "Dia de preferência: " + fmtData(ped.data), "Período/horário: " + quando(), "", "Pode me passar o orçamento e confirmar se esse horário dá certo? Obrigado(a)! ✨");
+    return l.join("\n");
+  }
+  function enviarAgenda() {
+    var url = (C.AGENDA_WEB_APP_URL || "").trim(); if (!url) return;
+    var corpo = { acao: "pedido", cliente: ped.nome, servico: servicoNome(), profissional: NOME[ped.quem], data: ped.data,
+      periodo: ped.periodo, horario: ped.hora, obs: obsPedido() };
+    try {
+      fetch(url, { method: "POST", mode: "cors", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(corpo) }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function proximoDepoisLocal() { return ped.quem === "jho" ? "tamanho" : "furos"; }
+
+  function render() {
+    if (passo === "area") {
+      tela("Bora lá! O que você quer fazer?", "");
+      botao("🖋️ Tatuagem, com o Jho", function () { ped.quem = "jho"; ped.viaArea = true; ir("local"); }, "jho-op");
+      botao("💎 Piercing, com a Bia", function () { ped.quem = "bia"; ped.viaArea = true; ir("local"); }, "bia-op");
+      botao("← Voltar", menu, "voltar"); return;
+    }
+    if (passo === "local") {
+      var lista = ped.quem === "jho" ? LOCAIS_TATTOO : LOCAIS_PIERCING;
+      var ehOutro = !!(ped.localOutro || (ped.local && lista.indexOf(ped.local) < 0));
+      tela(ped.quem === "jho" ? "Onde no corpo vai ser a tattoo?" : "Onde você quer o piercing?", rotulo());
+      chips(lista, ehOutro ? "Outro" : ped.local, function (t) {
+        if (t === "Outro") { ped.localOutro = true; if (lista.indexOf(ped.local) >= 0) ped.local = ""; ir("local"); return; }
+        ped.localOutro = false; ped.local = t; ir(proximoDepoisLocal());
+      }, ped.quem === "jho" ? "jho-chips" : "bia-chips");
+      if (ehOutro) {
+        campo("Escreve o lugar", "text", lista.indexOf(ped.local) < 0 ? ped.local : "", { maxlength: "40", autocomplete: "off" }, function (v) {
+          if (v.length < 2) return "Escreve o lugar, por favor 🙂";
+          if (v.length > 40) return "Fica mais curtinho, por favor (até 40 letras).";
+          ped.local = v; ped.localOutro = true; ir(proximoDepoisLocal()); return "";
+        });
+      }
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "tamanho") {
+      var ehChipTam = TAMANHOS_TATTOO.indexOf(ped.tamanho) >= 0;
+      tela("Mais ou menos qual o tamanho, em centímetros?\nPode escolher uma opção ou escrever a largura e a altura, tipo 8 x 12.", rotulo());
+      chips(TAMANHOS_TATTOO, ehChipTam ? ped.tamanho : "", function (t) { ped.tamanho = t; ir("ideia"); });
+      campo("Ou escreva o tamanho (ex.: 8 x 12 cm)", "text", ehChipTam ? "" : ped.tamanho, { maxlength: "40", autocomplete: "off" }, function (v) {
+        if (v.length < 2) return "Escreve o tamanho, por favor, ou escolha uma opção acima.";
+        if (v.length > 40) return "Fica mais curtinho, por favor (até 40 letras).";
+        ped.tamanho = v; ir("ideia"); return "";
+      }, "Usar este tamanho ▶");
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "ideia") {
+      tela("É preto e cinza ou colorido? Isso é opcional.\nSe quiser, conta a ideia em poucas palavras. Se tiver uma foto de referência, você manda no WhatsApp na hora de enviar o pedido. ✨", rotulo());
+      var gCor = chips(["Preto e cinza", "Colorido"], ped.cor, function (t) {
+        ped.cor = ped.cor === t ? "" : t;
+        gCor.querySelectorAll("button").forEach(function (b) {
+          var on = b.textContent === ped.cor;
+          b.classList.toggle("escolhido", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+      });
+      campo("A ideia (opcional)", "textarea", ped.ideia, { maxlength: "180" }, function (v) {
+        if (v.length > 180) return "Fica mais curtinho, por favor (até 180 letras).";
+        ped.ideia = v; ir("nome"); return "";
+      }, "Continuar ▶", true);
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "furos") {
+      tela("E quantos furos?", rotulo());
+      chips(["1 furo", "2 furos", "3 furos", "4 ou mais"], ({ "1": "1 furo", "2": "2 furos", "3": "3 furos", "4+": "4 ou mais" })[ped.furos] || "", function (t) {
+        ped.furos = t === "1 furo" ? "1" : t === "2 furos" ? "2" : t === "3 furos" ? "3" : "4+";
+        ir("nome");
+      }, "furos");
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "nome") {
+      tela("Qual é o seu nome?", rotulo());
+      campo("Seu nome", "text", ped.nome, { autocomplete: "name", maxlength: "60" }, function (v) {
+        if (v.length < 2) return "Escreve o seu nome, por favor 🙂";
+        if (v.length > 60) return "Fica mais curtinho, por favor (até 60 letras).";
+        ped.nome = v; ir("data"); return "";
+      });
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "data") {
+      tela("Qual dia você prefere?\n" + (C.HORARIO_RESUMO || ""), rotulo());
+      var gd = document.createElement("div"); gd.className = "rp-grade"; rbox.appendChild(gd);
+      proximosDias(6).forEach(function (d) {
+        var b = document.createElement("button"); b.type = "button";
+        var s = d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, "");
+        b.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+        b.addEventListener("click", function () { ped.data = iso(d); ir("periodo"); }); gd.appendChild(b);
+      });
+      var lim = new Date(); lim.setMonth(lim.getMonth() + 8);
+      campo("Ou escolha outro dia no calendário", "date", ped.data, { min: iso(hojeZero()), max: iso(lim) }, function (v) {
+        var e = errData(v); if (e) return e; ped.data = v; ir("periodo"); return "";
+      }, "Usar este dia ▶");
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "periodo") {
+      tela("E qual período fica melhor pra você?", rotulo());
+      var gp = document.createElement("div"); gp.className = "rp-grade"; rbox.appendChild(gp);
+      ["Manhã", "Tarde", "Noite"].forEach(function (p) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = p;
+        b.addEventListener("click", function () { ped.periodo = p; ir("resumo"); }); gp.appendChild(b);
+      });
+      campo("Ou um horário certinho (opcional)", "time", ped.hora, { step: "900" }, function (v) {
+        if (!v && !ped.periodo) return "Escolha um período ou um horário."; ped.hora = v; if (!ped.periodo) ped.periodo = ""; ir("resumo"); return "";
+      }, "Usar este horário ▶");
+      botao("← Voltar", voltar, "voltar"); return;
+    }
+    if (passo === "resumo") {
+      var nome = NOME[ped.quem];
+      tela("Prontinho, " + ped.nome.split(" ")[0] + "! Confere os dados e toque no botão verde pra mandar pro WhatsApp. 🐉✨", rotulo());
+      var r = document.createElement("div"); r.className = "rp-resumo";
+      var html = "<p><b>Com:</b> " + esc(nome) + (ped.quem === "jho" ? " (tatuagem)" : " (piercing)") + "</p>";
+      if (ped.quem === "jho") {
+        html += "<p><b>Local:</b> " + esc(ped.local) + "</p>";
+        html += "<p><b>Tamanho:</b> " + esc(ped.tamanho) + "</p>";
+        if (ped.cor) html += "<p><b>Cor:</b> " + esc(ped.cor) + "</p>";
+        if (ped.ideia) html += "<p><b>Ideia:</b> " + esc(ped.ideia) + "</p>";
+      } else {
+        html += "<p><b>Local:</b> " + esc(ped.local) + "</p>";
+        html += "<p><b>Furos:</b> " + esc(rotuloFuros(ped.furos)) + "</p>";
+      }
+      html += "<p><b>Nome:</b> " + esc(ped.nome) + "</p><p><b>Dia:</b> " + esc(fmtData(ped.data)) + "</p><p><b>Período:</b> " + esc(quando()) + "</p>";
+      r.innerHTML = html;
+      rbox.appendChild(r);
+      var prevWrap = document.createElement("div"); prevWrap.id = "ryu-wa-bloco";
+      prevWrap.innerHTML = "<p class=\"rp-wa-previa-tit\">Mensagem que vai no WhatsApp</p>";
+      var prev = document.createElement("pre"); prev.className = "rp-wa-previa"; prev.id = "ryu-wa-previa"; prev.textContent = msgWhats();
+      prevWrap.appendChild(prev);
+      rbox.appendChild(prevWrap);
+      var env = linkWa(ped.quem, "📲 Enviar no WhatsApp " + (ped.quem === "jho" ? "do Jho" : "da Bia"), msgWhats());
+      env.classList.add("wa-envio");
+      env.addEventListener("click", function () {
+        enviarAgenda();
+        setTimeout(function () {
+          tela("Pedido enviado! 💛 Assim que " + (ped.quem === "jho" ? "o Jho" : "a Bia") + " ver, já te responde no WhatsApp. Se o WhatsApp não abriu, toque no botão abaixo.");
+          linkWa(ped.quem, "Abrir o WhatsApp de novo", msgWhats());
+          botao("Fazer outro pedido", function () { iniciar(); });
+          botao("← Menu do Ryu", menu, "voltar");
+        }, 400);
+      });
+      var dica = document.createElement("p"); dica.className = "rp-dica";
+      dica.textContent = "Isso é um pedido: o horário só fica garantido depois que " + (ped.quem === "jho" ? "o Jho" : "a Bia") + " confirmar.";
+      rbox.appendChild(dica);
+      botao("✏️ Corrigir algo", voltar, "voltar");
+    }
+  }
+
+  /* botões do site que abrem o Ryu */
+  document.querySelectorAll("[data-ryu]").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      var k = a.getAttribute("data-ryu");
+      if (k === "tattoo") iniciar("jho"); else if (k === "piercing") iniciar("bia"); else iniciar();
+    });
+  });
+  if (location.hash === "#ryu") { abrirRyu(true); menu(); }
+
+  /* ---------- fundo: dragões (página) e cartas (Cantinho Pokémon) ----------
+     Mesma técnica do Studio Vilela: camada fixa atrás do conteúdo,
+     pointer-events none, pausa com a aba oculta, quase parado se prefers-reduced-motion. */
+  var voos = document.getElementById("voos");
+  if (voos) {
+    voos.hidden = false;
+    if (reduz) voos.classList.add("pausado");
+    var fino = matchMedia("(max-width:700px)").matches;
+    var nDrag = fino ? 5 : 7;
+    var nCart = fino ? 3 : 4;
+    var cores = ["prata", "carmim", "roxo", "ouro"];
+    var lista = [];
+    var vooHide = false, vooTick = 0;
+    var pokeEl = document.getElementById("pokemon");
+    var pokeFaixa = null;
+
+    function atualizaFaixa() {
+      pokeFaixa = null;
+      if (!pokeEl) return;
+      var r = pokeEl.getBoundingClientRect(), t = Math.max(0, r.top), b = Math.min(innerHeight, r.bottom);
+      if (b - t > 8) pokeFaixa = [t, b];
+    }
+    function visPoke(y) {
+      if (!pokeFaixa) return 0;
+      if (y < pokeFaixa[0] || y > pokeFaixa[1]) return 0;
+      var d = Math.min(y - pokeFaixa[0], pokeFaixa[1] - y);
+      return d < 28 ? d / 28 : 1;
+    }
+
+    function criaDragao(i) {
+      var el = document.createElement("span");
+      var cor = cores[i % cores.length];
+      el.className = "voo dragao " + cor + (i % 2 ? " alt" : "");
+      el.innerHTML = "<i></i>";
+      var tam = fino ? 44 + Math.random() * 28 : 40 + Math.random() * 36;
+      var op = fino ? 0.46 + Math.random() * 0.16 : 0.40 + Math.random() * 0.16;
+      var dir = Math.random() < 0.5 ? 1 : -1;
+      var vx = (reduz ? 0.04 + Math.random() * 0.05 : 0.18 + Math.random() * 0.28) * dir;
+      el.style.setProperty("--s", Math.round(tam) + "px");
+      el.style.setProperty("--h", Math.round(tam * 0.52) + "px");
+      el.style.setProperty("--o", op.toFixed(2));
+      if (dir < 0) el.style.transform += ""; // flip later in tick
+      lista.push({
+        el: el, tipo: "dragao",
+        x: 8 + Math.random() * Math.max(24, innerWidth - tam - 16),
+        y: 70 + Math.random() * Math.max(80, innerHeight - 180),
+        s: tam, op: op, dir: dir, vx: vx,
+        amp: reduz ? 5 : 14 + Math.random() * 30,
+        freq: 0.00025 + Math.random() * 0.0004,
+        ph: Math.random() * 6.28,
+        rot: dir * (4 + Math.random() * 10)
+      });
+      voos.appendChild(el);
+    }
+    function criaCarta(i) {
+      var el = document.createElement("span");
+      el.className = "voo carta" + (i % 3 === 1 ? " c2" : i % 3 === 2 ? " c3" : "");
+      el.innerHTML = '<span class="carta-corpo"></span>';
+      var tam = fino ? 34 + Math.random() * 16 : 38 + Math.random() * 20;
+      var op = 0.58 + Math.random() * 0.16;
+      var dir = Math.random() < 0.5 ? 1 : -1;
+      var vx = (reduz ? 0.03 + Math.random() * 0.04 : 0.12 + Math.random() * 0.2) * dir;
+      el.style.setProperty("--s", Math.round(tam) + "px");
+      el.style.setProperty("--o", op.toFixed(2));
+      lista.push({
+        el: el, tipo: "carta",
+        x: 8 + Math.random() * Math.max(24, innerWidth - tam - 16),
+        y: 90 + Math.random() * Math.max(80, innerHeight * 0.5),
+        s: tam, op: op, dir: dir, vx: vx,
+        amp: reduz ? 4 : 10 + Math.random() * 22,
+        freq: 0.0002 + Math.random() * 0.00035,
+        ph: Math.random() * 6.28,
+        rot: dir * (6 + Math.random() * 12)
+      });
+      voos.appendChild(el);
+    }
+    for (var i = 0; i < nDrag; i++) criaDragao(i);
+    for (var j = 0; j < nCart; j++) criaCarta(j);
+
+    function passoVoo(t) {
+      if (!vooHide) {
+        atualizaFaixa();
+        lista.forEach(function (b) {
+          b.x += b.vx;
+          if (b.dir > 0 && b.x > innerWidth + b.s) b.x = -b.s - 12;
+          if (b.dir < 0 && b.x < -b.s - 12) b.x = innerWidth + 12;
+          var y = b.y + Math.sin(t * b.freq + b.ph) * b.amp;
+          var cy = y + b.s * 0.4;
+          var vis = b.tipo === "carta" ? visPoke(cy) : 1 - visPoke(cy) * 0.88;
+          b.el.style.opacity = (b.op * vis).toFixed(2);
+          var flip = b.dir < 0 && b.tipo === "dragao" ? " scaleX(-1)" : "";
+          b.el.style.webkitTransform = b.el.style.transform =
+            "translate(" + b.x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" + b.rot.toFixed(1) + "deg)" + flip;
+        });
+      }
+      requestAnimationFrame(passoVoo);
+    }
+
+    var sparkTm;
+    function soltaFaisca() {
+      if (reduz || vooHide || !pokeFaixa) return;
+      var t0 = pokeFaixa[0], t1 = pokeFaixa[1];
+      if (t1 - t0 < 20) return;
+      var sp = document.createElement("span");
+      sp.className = "faisca-energia" + (Math.random() < 0.4 ? " violeta" : "");
+      var x = 16 + Math.random() * Math.max(20, innerWidth - 32);
+      var y = t0 + 12 + Math.random() * Math.max(10, t1 - t0 - 24);
+      sp.style.left = x.toFixed(1) + "px";
+      sp.style.top = y.toFixed(1) + "px";
+      var ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+      var dist = 18 + Math.random() * 36;
+      sp.style.setProperty("--dx", (Math.cos(ang) * dist).toFixed(1) + "px");
+      sp.style.setProperty("--dy", (Math.sin(ang) * dist).toFixed(1) + "px");
+      voos.appendChild(sp);
+      setTimeout(function () { sp.remove(); }, 1800);
+    }
+    if (!reduz) sparkTm = setInterval(soltaFaisca, 700);
+
+    document.addEventListener("visibilitychange", function () {
+      vooHide = document.hidden;
+      if (vooHide) voos.classList.add("pausado");
+      else if (!reduz) voos.classList.remove("pausado");
+    });
+    function onRelayout() {
+      if (vooTick) return;
+      vooTick = 1;
+      requestAnimationFrame(function () { atualizaFaixa(); vooTick = 0; });
+    }
+    addEventListener("scroll", onRelayout, { passive: true });
+    addEventListener("resize", onRelayout);
+    addEventListener("orientationchange", onRelayout);
+    atualizaFaixa();
+    setTimeout(atualizaFaixa, 300);
+    requestAnimationFrame(passoVoo);
+  }
+})();
