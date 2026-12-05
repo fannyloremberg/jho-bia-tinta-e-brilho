@@ -10,7 +10,7 @@ Abra `index.html` no navegador.
 - `agenda.html` — agenda interna do Jho e da Bia (não aparece no site para clientes; `noindex`).
 - `js/config.js` — **o único arquivo para editar**: WhatsApp, Instagram, endereço, horário, dias fechados e URL da agenda.
 - `js/app.js` — menu, portfólio, assistente **Ryu** (local, tamanho ou furos, ideia), acesso escondido dos donos.
-- `js/agenda.js` — agenda (login, dia/semana, pedidos aguardando, Confirmar/Recusar).
+- `js/agenda.js` — agenda (login, dia/semana, pedidos aguardando, Confirmar/Recusar, bloquear dia/horário, duração dos atendimentos).
 - `css/style.css` — visual.
 - `apps-script/Code.gs` — código da planilha do Google (mesmo modelo do Studio Vilela, planilha nova).
 - `GUIA-AGENDA.txt` — passo a passo para ligar a agenda à planilha e criar as senhas.
@@ -20,6 +20,9 @@ Abra `index.html` no navegador.
 Clientes nunca veem o botão da agenda. Na primeira vez, o Jho ou a Bia abre o site com `#area-estudio`
 no fim do endereço (ou segura o dedo no logo do topo por 3 segundos), entra com nome e senha e marca
 "Lembrar neste celular". Depois disso aparece um botão grande "📅 Agenda" no topo, só naquele celular.
+
+## Bloqueios e duração (v13)
+O Jho e a Bia bloqueiam dias inteiros ou faixas de horário na agenda (botão "🚫 Bloquear dia ou horário") e cada horário confirmado tem uma duração. Tudo fica na planilha (aba `Bloqueios` e coluna `duracao`). O Ryu lê só o que está ocupado, por `GET <URL>?acao=ocupados` (dias e faixas por profissional, sem nomes) e não oferece dias bloqueados nem horários dentro de um atendimento. Precisa do `apps-script/Code.gs` versão 13 publicado; com o código antigo o site funciona como antes (botões novos escondidos). Passo a passo em `GUIA-AGENDA.txt`, item 8.
 
 ## Senhas
 Ficam só no Google (Propriedades do script `SENHA_JHO` e `SENHA_BIA`). Nunca no site.

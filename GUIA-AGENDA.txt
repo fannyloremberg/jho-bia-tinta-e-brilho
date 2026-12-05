@@ -112,7 +112,43 @@ Para tirar o botão de um celular: na agenda, toque em
 - Se a internet falhar na hora do pedido, o WhatsApp abre igual.
 
 
-8. Trocar uma senha
+8. Bloquear dias e horários, e duração dos atendimentos (versão 13)
+-----------------------------------------------------------------
+Na agenda aparece o botão grande "🚫 Bloquear dia ou horário":
+  - Dia inteiro: folga, evento, viagem (dá para pôr "até o dia" para
+    bloquear vários dias seguidos). Escolha quem fica indisponível:
+    Jho, Bia ou os dois.
+  - Só um horário: escolha o dia, a hora que começa e por quanto
+    tempo (ex.: 14h por 2 h = bloqueia das 14h às 16h).
+  - Tem um campo "Motivo" (só vocês veem).
+Os bloqueios ficam numa lista rosa no topo e dentro do dia na semana.
+Para desfazer, toque em "Remover".
+Tudo que está bloqueado SOME das opções do Ryu (dias e horários).
+
+Duração: ao criar/editar um horário e ao confirmar um pedido tem o
+campo "Quanto tempo dura?" (30 min, 1 h, 1 h 30, 2 h ... 3 h 30 ...).
+Já vem sugerido (piercing 30 min; tatuagem de 1 h a 5 h conforme o
+tamanho que o cliente escolheu), e dá para mudar. Nesse tempo o Ryu
+não deixa outro cliente marcar com a mesma pessoa.
+Quando um horário confirmado bate com outro, a agenda avisa antes de
+salvar. Pedidos ainda "aguardando" não bloqueiam nada.
+
+Onde fica guardado: na planilha, aba "Bloqueios" (criada sozinha) e
+a coluna "duracao" da aba "Agenda" (também criada sozinha).
+O site só enxerga "ocupado ou livre" (nunca nome nem motivo).
+
+ATUALIZAR PARA A VERSÃO 13 (uma vez só, no computador):
+  1. Abra a planilha > Extensões > Apps Script.
+  2. Apague o código antigo (Ctrl+A, Delete) e cole TUDO de
+     apps-script/Code.gs (ou do arquivo Codigo-Agenda-Jho-Bia-v13.txt).
+  3. Salvar (disquete). As senhas continuam como estão.
+  4. Implantar > Gerenciar implantações > lápis > Versão: "Nova versão"
+     > Implantar. A URL /exec continua a mesma (não mexa no config.js).
+  Enquanto isso não for feito, o site funciona como antes e os
+  botões novos ficam escondidos.
+
+
+9. Trocar uma senha
 -------------------
 Apps Script > engrenagem > Propriedades do script > mude o valor
 de SENHA_JHO ou SENHA_BIA > Salvar. Não precisa publicar de novo.
@@ -122,8 +158,8 @@ Implantar > Gerenciar implantações > lápis > Versão: "Nova versão"
 > Implantar. A URL continua a mesma.
 
 
-9. Se algo não funcionar
-------------------------
+10. Se algo não funcionar
+-------------------------
 - "Senha incorreta": confira o nome da propriedade (SENHA_JHO ou
   SENHA_BIA) e se clicou em Salvar.
 - Continua em demonstração: a URL ainda não está em js/config.js,

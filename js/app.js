@@ -225,10 +225,88 @@
   var TAMANHOS_TATTOO = ["até 5 cm", "5–10 cm", "10–15 cm", "15–20 cm", "maior que 20 cm", "Não sei"];
   var ped = null, passo = "";
 
+  /* ---- o que está ocupado (bloqueios do Jho/da Bia + horários já confirmados) ----
+     Vem do Apps Script (GET ?acao=ocupados): só dias e faixas de horário, nunca nomes.
+     Se a agenda ainda não for a versão 13, nada é bloqueado (tudo continua como antes). */
+  var OCUP = null, ocupTxt = "", msgData = "";
+  var JANELA = { "Manhã": [480, 720], "Tarde": [720, 1080], "Noite": [1080, 1260] }; // 8h–12h, 12h–18h, 18h–21h
+  function minH(h) { var m = /^(\d{1,2}):(\d{2})/.exec(String(h || "")); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+  function fmtH(m) { if (m >= 1440) return "24h"; var h = Math.floor(m / 60), mm = m % 60; return h + "h" + (mm ? String(mm).padStart(2, "0") : ""); }
+  function duracaoPadraoRyu(servico, obs) {
+    servico = String(servico || ""); obs = String(obs || "");
+    if (/piercing/i.test(servico)) { var m = /\((\d)(\+| ou mais)?\s*furo/i.exec(servico); return 30 + ((m ? +m[1] : 1) - 1) * 15; }
+    var t = /Tamanho:\s*([^.]+)\./i.exec(obs), tam = t ? t[1].toLowerCase() : "";
+    if (/at[eé] 5/.test(tam)) return 60; if (/^5/.test(tam)) return 120; if (/^10/.test(tam)) return 180; if (/^15/.test(tam)) return 240; if (/maior/.test(tam)) return 300;
+    return 120;
+  }
+  function ocupDemo() { /* modo demonstração: lê o que a agenda de exemplo guardou neste aparelho */
+    var o = { Jho: { dias: [], faixas: {} }, Bia: { dias: [], faixas: {} } };
+    function dia(pr, d) { if (o[pr].dias.indexOf(d) < 0) o[pr].dias.push(d); }
+    function faixa(pr, d, a, b) { (o[pr].faixas[d] = o[pr].faixas[d] || []).push([fmtHH(a), fmtHH(b)]); }
+    function fmtHH(m) { m = Math.min(m, 1439); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+    try {
+      JSON.parse(localStorage.getItem("jb-bloqueios-demo") || "[]").forEach(function (b) {
+        (b.profissional === "Todos" ? ["Jho", "Bia"] : [b.profissional]).forEach(function (pr) {
+          if (!o[pr]) return;
+          if (b.inicio) faixa(pr, b.data, minH(b.inicio), b.fim === "24:00" || !b.fim ? 1440 : minH(b.fim));
+          else { var d = parseISO(b.data), f = parseISO(b.ate || b.data); while (d && f && d <= f) { dia(pr, iso(d)); d.setDate(d.getDate() + 1); } }
+        });
+      });
+      JSON.parse(localStorage.getItem("jb-agenda-demo") || "[]").forEach(function (x) {
+        if (x.status !== "confirmado" || !o[x.profissional] || minH(x.horario) === null) return;
+        var a = minH(x.horario); faixa(x.profissional, x.data, a, a + (Number(x.duracao) || duracaoPadraoRyu(x.servico, x.obs)));
+      });
+    } catch (e) {}
+    return o;
+  }
+  function carregarOcupados(depois) {
+    var url = (C.AGENDA_WEB_APP_URL || "").trim();
+    if (!url) { OCUP = ocupDemo(); ocupTxt = JSON.stringify(OCUP); return; }
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+    fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "acao=ocupados&t=" + Date.now(), ctrl ? { signal: ctrl.signal } : {})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok || !j.ocupado) return;
+        var novo = JSON.stringify(j.ocupado), mudou = novo !== ocupTxt;
+        OCUP = j.ocupado; ocupTxt = novo;
+        if (depois) depois(mudou);
+      }).catch(function () {}).then(function () { clearTimeout(t); });
+  }
+  function ocupProf() { return (OCUP && ped && OCUP[NOME[ped.quem]]) || null; }
+  function diaBloq(d) { var o = ocupProf(); return !!(o && o.dias && o.dias.indexOf(d) >= 0); }
+  function faixasDe(d) {
+    var o = ocupProf(), fx = (o && o.faixas && o.faixas[d]) || [];
+    var lista = fx.map(function (f) { return [minH(f[0]), f[1] === "24:00" ? 1440 : minH(f[1])]; }).filter(function (f) { return f[0] !== null && f[1] !== null && f[1] > f[0]; });
+    lista.sort(function (a, b) { return a[0] - b[0]; });
+    var out = [];
+    lista.forEach(function (f) { var u = out[out.length - 1]; if (u && f[0] <= u[1]) u[1] = Math.max(u[1], f[1]); else out.push([f[0], f[1]]); });
+    return out;
+  }
+  function periodoLivre(d, per) {
+    var j = JANELA[per], fx = faixasDe(d);
+    for (var t = j[0]; t < j[1]; t += 30) {
+      var ocupado = fx.some(function (f) { return t < f[1] && f[0] < t + 30; });
+      if (!ocupado) return true;
+    }
+    return false;
+  }
+  function diaCheio(d) {
+    if (!OCUP) return false;
+    if (diaBloq(d)) return true;
+    return !["Manhã", "Tarde", "Noite"].some(function (p) { return periodoLivre(d, p); });
+  }
+  function errHora(v) {
+    var m = minH(v); if (m === null) return "Horário inválido.";
+    var f = faixasDe(ped.data).filter(function (x) { return m >= x[0] && m < x[1]; })[0];
+    if (f) return "Esse horário já está ocupado (das " + fmtH(f[0]) + " às " + fmtH(f[1]) + "). Escolha outro, por favor.";
+    return "";
+  }
+
   function abrirRyu(o) {
     painel.hidden = !o; ryuEl.classList.toggle("aberto", !!o);
     rbtn.setAttribute("aria-expanded", o ? "true" : "false");
-    if (o) menuAberto(false);
+    if (o) { menuAberto(false); carregarOcupados(); }
   }
   /* o balãozinho "Fala comigo!" some depois de alguns segundos ou quando a pessoa rola a página */
   function someBalao() { ryuEl.classList.add("sem-balao"); }
@@ -380,7 +458,8 @@
   function fmtData(v) { var d = parseISO(v); return d ? d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }) : v; }
   function proximosDias(n) {
     var out = [], d = hojeZero();
-    while (out.length < n) { d.setDate(d.getDate() + 1); if (!fechado(d)) out.push(new Date(d.getTime())); }
+    var guarda = 0;
+    while (out.length < n && guarda++ < 400) { d.setDate(d.getDate() + 1); if (!fechado(d) && !diaCheio(iso(d))) out.push(new Date(d.getTime())); }
     return out;
   }
   function errData(v) {
@@ -388,6 +467,7 @@
     if (!d) return "Escolha um dia, por favor.";
     if (d < hojeZero()) return "Escolha um dia a partir de hoje.";
     if (fechado(d)) return "Nesse dia o estúdio fecha. " + (C.HORARIO_RESUMO || "");
+    if (diaCheio(iso(d))) return "Esse dia não tem horário disponível. Escolha outro dia, por favor.";
     return "";
   }
   function quando() { return [ped.periodo, ped.hora ? ped.hora.replace(":", "h") : ""].filter(Boolean).join(" · ") || "A combinar"; }
@@ -488,7 +568,9 @@
       botao("← Voltar", voltar, "voltar"); return;
     }
     if (passo === "data") {
-      tela("Qual dia você prefere?\n" + (C.HORARIO_RESUMO || ""), rotulo());
+      var avisoDia = msgData ? msgData + "\n" : ""; msgData = "";
+      tela(avisoDia + "Qual dia você prefere?\n" + (C.HORARIO_RESUMO || ""), rotulo());
+      carregarOcupados(function (mudou) { if (mudou && passo === "data") render(); });
       var gd = document.createElement("div"); gd.className = "rp-grade"; rbox.appendChild(gd);
       proximosDias(6).forEach(function (d) {
         var b = document.createElement("button"); b.type = "button";
@@ -503,14 +585,21 @@
       botao("← Voltar", voltar, "voltar"); return;
     }
     if (passo === "periodo") {
-      tela("E qual período fica melhor pra você?", rotulo());
+      if (ped.data && diaCheio(ped.data)) { msgData = "Esse dia acabou de ficar sem horário. Escolha outro, por favor."; ped.data = ""; passo = "data"; render(); return; }
+      var fxo = faixasDe(ped.data);
+      var dicaOcup = fxo.length ? "\nJá estão ocupados nesse dia: " + fxo.map(function (f) { return fmtH(f[0]) + " às " + fmtH(f[1]); }).join(", ") + "." : "";
+      tela("E qual período fica melhor pra você?" + dicaOcup, rotulo());
       var gp = document.createElement("div"); gp.className = "rp-grade"; rbox.appendChild(gp);
       ["Manhã", "Tarde", "Noite"].forEach(function (p) {
-        var b = document.createElement("button"); b.type = "button"; b.textContent = p;
+        var b = document.createElement("button"); b.type = "button";
+        if (!periodoLivre(ped.data, p)) { b.textContent = p + " (ocupado)"; b.disabled = true; b.className = "indisponivel"; gp.appendChild(b); return; }
+        b.textContent = p;
         b.addEventListener("click", function () { ped.periodo = p; ir("resumo"); }); gp.appendChild(b);
       });
       campo("Ou um horário certinho (opcional)", "time", ped.hora, { step: "900" }, function (v) {
-        if (!v && !ped.periodo) return "Escolha um período ou um horário."; ped.hora = v; if (!ped.periodo) ped.periodo = ""; ir("resumo"); return "";
+        if (!v && !ped.periodo) return "Escolha um período ou um horário.";
+        if (v) { var eh = errHora(v); if (eh) return eh; }
+        ped.hora = v; if (!ped.periodo) ped.periodo = ""; ir("resumo"); return "";
       }, "Usar este horário ▶");
       botao("← Voltar", voltar, "voltar"); return;
     }

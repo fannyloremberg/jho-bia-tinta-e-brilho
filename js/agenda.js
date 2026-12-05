@@ -7,6 +7,7 @@
   var URL = String(C.AGENDA_WEB_APP_URL || "").trim();
   var DEMO = !URL;
   var LS_DEMO = "jb-agenda-demo";
+  var LS_BLOQ_DEMO = "jb-bloqueios-demo";
   var LS_DONO = "jb-dono";          // este aparelho é do Jho ou da Bia (mostra o botão Agenda no site)
   var K_NOME = "jb-agenda-nome", K_TOKEN = "jb-agenda-token";
   var PROFS = ["Jho", "Bia"];
@@ -17,6 +18,10 @@
   var ancora = hojeZero();
   var itens = [], pendentes = [];
   var pendenteConf = null;
+  var suporta = DEMO;      // true quando o Apps Script já é a versão 13 (bloqueios e duração)
+  var bloqueios = [];
+  var durMexida = false;
+  var DURACOES = [15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 300, 360, 480];
   var $ = function (id) { return document.getElementById(id); };
 
   $("lista-servicos").innerHTML = SERVICOS.map(function (s) { return "<option value=\"" + s + "\">"; }).join("");
@@ -29,6 +34,39 @@
   function fmtDia(v) { var d = typeof v === "string" ? parseISO(v) : v; if (!d) return v; var s = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }); return s.charAt(0).toUpperCase() + s.slice(1); }
   function fmtHora(v) { if (!v) return ""; var p = String(v).split(":"); return p[0] + "h" + (p[1] && p[1] !== "00" ? p[1] : ""); }
   function quando(it) { var p = it.periodo || "", h = fmtHora(it.horario); if (p && h) return p + " · " + h; return p || h || "Horário a combinar"; }
+  function fmtDur(min) {
+    min = Number(min) || 0;
+    if (!min) return "";
+    var h = Math.floor(min / 60), m = min % 60;
+    if (!h) return m + " min";
+    return h + " h" + (m ? " " + String(m).padStart(2, "0") : "");
+  }
+  function minutos(h) { var m = /^(\d{1,2}):(\d{2})/.exec(String(h || "")); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+  function fmtMin(m) { if (m >= 1440) return "24h"; var h = Math.floor(m / 60), mm = m % 60; return h + "h" + (mm ? String(mm).padStart(2, "0") : ""); }
+  function hhmm(m) { m = Math.min(m, 1439); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+  function fmtDiaCurto(v) { var d = parseISO(v); return d ? d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }) : v; }
+  /* Duração sugerida (mesma regra do Apps Script v13). */
+  function duracaoPadrao(servico, obs) {
+    servico = String(servico || ""); obs = String(obs || "");
+    if (/piercing/i.test(servico)) {
+      var m = /\((\d)(\+| ou mais)?\s*furo/i.exec(servico);
+      return 30 + ((m ? +m[1] : 1) - 1) * 15;
+    }
+    var t = /Tamanho:\s*([^.]+)\./i.exec(obs), tam = t ? t[1].toLowerCase() : "";
+    if (/at[eé] 5/.test(tam)) return 60;
+    if (/^5/.test(tam)) return 120;
+    if (/^10/.test(tam)) return 180;
+    if (/^15/.test(tam)) return 240;
+    if (/maior/.test(tam)) return 300;
+    return 120;
+  }
+  function duracaoDe(it) { return Number(it && it.duracao) || duracaoPadrao(it && it.servico, it && it.obs); }
+  function preencherDur(sel, valor) {
+    var lista = DURACOES.slice(); valor = Number(valor) || 60;
+    if (lista.indexOf(valor) < 0) { lista.push(valor); lista.sort(function (a, b) { return a - b; }); }
+    sel.innerHTML = lista.map(function (v) { return "<option value=\"" + v + "\">" + fmtDur(v) + "</option>"; }).join("");
+    sel.value = String(valor);
+  }
   function normalizarTel(s) {
     var d = String(s || "").replace(/\D/g, "");
     if (!d) return "";
@@ -102,7 +140,9 @@
       salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "confirmado"; } return x; }));
       carregar(); return;
     }
-    apiAuth({ acao: "confirmar", id: it.id, data: it.data || "", horario: it.horario || "", periodo: it.periodo || "" }).then(function (res) {
+    var pc = { acao: "confirmar", id: it.id, data: it.data || "", horario: it.horario || "", periodo: it.periodo || "" };
+    if (suporta && it.horario) pc.duracao = duracaoDe(it);
+    apiAuth(pc).then(function (res) {
       if (res && res.ok) carregar();
     }).catch(function () {});
   }
@@ -153,6 +193,8 @@
     var s = seedDemo(); salvarDemo(s); return s;
   }
   function salvarDemo(a) { try { localStorage.setItem(LS_DEMO, JSON.stringify(a)); } catch (e) {} }
+  function lerBloqDemo() { try { var a = JSON.parse(localStorage.getItem(LS_BLOQ_DEMO) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function salvarBloqDemo(a) { try { localStorage.setItem(LS_BLOQ_DEMO, JSON.stringify(a)); } catch (e) {} }
 
   /* ---------- API ---------- */
   function api(payload) {
@@ -173,6 +215,54 @@
       return Promise.resolve({ ok: true, itens: lerDemo().filter(function (it) { return it.status !== "recusado" && (!de || it.data >= de) && (!ate || it.data <= ate); }) });
     }
     return apiAuth({ acao: "listar", de: de, ate: ate });
+  }
+
+  /* ---------- bloqueios (dados) ---------- */
+  function listarBloq() {
+    if (DEMO) return Promise.resolve(lerBloqDemo());
+    return apiAuth({ acao: "bloqueios" }).then(function (r) { return (r && r.ok && r.itens) || []; }).catch(function () { return []; });
+  }
+  function criarBloq(p) {
+    if (DEMO) {
+      var a = lerBloqDemo(); var b = { id: "bl-demo-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), data: p.data, ate: p.ate || "", inicio: p.inicio || "", fim: "", profissional: p.profissional, motivo: p.motivo || "", por: sessao.nome };
+      if (p.inicio) { var f = minutos(p.inicio) + Number(p.duracao || 60); b.fim = f >= 1440 ? "24:00" : hhmm(f); }
+      a.push(b); salvarBloqDemo(a); return Promise.resolve({ ok: true, item: b });
+    }
+    p.acao = "bloquear"; return apiAuth(p);
+  }
+  function apagarBloq(id) {
+    if (DEMO) { salvarBloqDemo(lerBloqDemo().filter(function (b) { return b.id !== id; })); return Promise.resolve({ ok: true }); }
+    return apiAuth({ acao: "desbloquear", id: id });
+  }
+  function itensDoIntervalo(de, ate) { return listar(de, ate).then(function (r) { return (r && r.itens) || []; }).catch(function () { return []; }); }
+
+  /* ---------- conflitos (bloqueios e horários já marcados) ---------- */
+  function bloqueiaProf(b, prof) { return b.profissional === "Todos" || b.profissional === prof; }
+  function bloqueioNoDia(b, dia) { return b.inicio ? b.data === dia : (dia >= b.data && dia <= (b.ate || b.data)); }
+  function fimBloq(b) { return !b.fim || b.fim === "24:00" ? 1440 : minutos(b.fim); }
+  function quemTxt(prof) { return prof === "Todos" ? "Jho e Bia" : prof; }
+  function conflitos(prof, dia, hora, dur, ignorarId, doDia) {
+    var out = [], ini = minutos(hora), fim = ini === null ? null : ini + dur;
+    bloqueios.forEach(function (b) {
+      if (!bloqueiaProf(b, prof) || !bloqueioNoDia(b, dia)) return;
+      if (!b.inicio) out.push("o dia está bloqueado" + (b.motivo ? " (" + b.motivo + ")" : ""));
+      else if (ini !== null && ini < fimBloq(b) && minutos(b.inicio) < fim) out.push("tem bloqueio das " + fmtMin(minutos(b.inicio)) + " às " + fmtMin(fimBloq(b)) + (b.motivo ? " (" + b.motivo + ")" : ""));
+    });
+    if (ini !== null) (doDia || []).forEach(function (x) {
+      if (String(x.id) === String(ignorarId) || x.status !== "confirmado" || x.profissional !== prof || x.data !== dia || minutos(x.horario) === null) return;
+      var xi = minutos(x.horario), xf = xi + duracaoDe(x);
+      if (ini < xf && xi < fim) out.push(x.cliente + " já está marcado(a) das " + fmtMin(xi) + " às " + fmtMin(xf));
+    });
+    return out;
+  }
+  /* Avisa (sem impedir) quando o horário bate com algo. Devolve Promise<true = pode seguir>. */
+  function checarConflito(prof, dia, hora, dur, ignorarId) {
+    if (!suporta || !dia) return Promise.resolve(true);
+    return itensDoIntervalo(dia, dia).then(function (lista) {
+      var c = conflitos(prof, dia, hora, dur, ignorarId, lista);
+      if (!c.length) return true;
+      return perguntar("⚠ Atenção: " + c.join("; ") + ". Salvar mesmo assim?", "Salvar mesmo assim");
+    });
   }
 
   /* ---------- login ---------- */
@@ -197,7 +287,7 @@
     }).then(function () { btn.disabled = false; });
   }
   function sair() {
-    sessao = { nome: "", token: "" }; limparSessao(); itens = []; pendentes = [];
+    sessao = { nome: "", token: "" }; limparSessao(); itens = []; pendentes = []; bloqueios = []; suporta = DEMO;
     telaLogada(false); $("form-entrar").reset();
     var n = ""; try { n = localStorage.getItem(LS_DONO) || ""; } catch (e) {}
     if (n) { var r = document.querySelector("[name=nome][value=\"" + n + "\"]"); if (r) r.checked = true; }
@@ -249,18 +339,22 @@
     $("lista-agenda").innerHTML = "<p class=\"sub\">Carregando…</p>";
     var i = intervalo();
     Promise.all([listar(i.de, i.ate), listar(isoLocal(hojeZero()), "")]).then(function (r) {
-      if (!r[0] || !r[0].ok) { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">" + esc((r[0] && r[0].erro) || "Não foi possível carregar a agenda.") + "</p>"; return; }
+      if (!r[0] || !r[0].ok) { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">" + esc((r[0] && r[0].erro) || "Não foi possível carregar a agenda.") + "</p>"; return null; }
       itens = r[0].itens || [];
       pendentes = ((r[1] && r[1].itens) || []).filter(function (x) { return x.status === "aguardando"; });
-      desenhar();
-    }).catch(function () { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">Não foi possível carregar a agenda. Confira a internet.</p>"; });
+      suporta = DEMO || Number(r[0].versao) >= 13;
+      if (!suporta) { bloqueios = []; return true; }
+      return listarBloq().then(function (b) { bloqueios = b; return true; });
+    }).then(function (ok) { if (ok) desenhar(); })
+    .catch(function () { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">Não foi possível carregar a agenda. Confira a internet.</p>"; });
   }
   function meu(it) { return filtro === "todos" || it.profissional === sessao.nome; }
   function cartao(it, comDia) {
     var prof = it.profissional === "Bia" ? "bia" : "jho", agd = it.status === "aguardando";
     var h = "<article class=\"agenda-item " + prof + (agd ? " aguardando" : "") + "\" data-id=\"" + esc(it.id) + "\">";
     if (comDia) h += "<p class=\"agenda-dia-lbl\">" + esc(fmtDia(it.data)) + "</p>";
-    h += "<div class=\"agenda-item-topo\"><p class=\"agenda-quando\">" + esc(quando(it)) + "</p><p class=\"agenda-prof " + prof + "\">" + esc(it.profissional) + "</p></div>";
+    var durTxt = suporta && it.horario && (!agd || Number(it.duracao)) ? "<span class=\"agenda-dur\">⏱ " + esc(fmtDur(duracaoDe(it))) + "</span>" : "";
+    h += "<div class=\"agenda-item-topo\"><p class=\"agenda-quando\">" + esc(quando(it)) + durTxt + "</p><p class=\"agenda-prof " + prof + "\">" + esc(it.profissional) + "</p></div>";
     h += "<h4>" + esc(it.cliente) + "</h4><p class=\"agenda-serv\">" + esc(it.servico) + "</p>";
     var obsTxt = obsSemTel(it.obs);
     if (obsTxt) h += "<p class=\"agenda-obs\">" + esc(obsTxt) + "</p>";
@@ -272,8 +366,23 @@
     h += "<button type=\"button\" class=\"agenda-editar\" data-acao=\"editar\">Editar</button><button type=\"button\" class=\"agenda-apagar\" data-acao=\"apagar\">Apagar</button></div></article>";
     return h;
   }
+  function descBloq(b) {
+    var quem = quemTxt(b.profissional) + (b.motivo ? " · " + b.motivo : "");
+    if (b.inicio) return { t: "🚫 " + fmtMin(minutos(b.inicio)) + " às " + fmtMin(fimBloq(b)), d: fmtDiaCurto(b.data), q: quem };
+    return { t: "🚫 Dia inteiro", d: b.ate && b.ate !== b.data ? fmtDiaCurto(b.data) + " até " + fmtDiaCurto(b.ate) : fmtDiaCurto(b.data), q: quem };
+  }
+  function cartaoBloq(b, noDia) {
+    var x = descBloq(b);
+    return "<article class=\"agenda-bloq" + (noDia ? " no-dia" : "") + "\" data-bid=\"" + esc(b.id) + "\"><div class=\"agenda-bloq-txt\"><p class=\"agenda-bloq-t\">" + esc(x.t) + "</p>" +
+      (noDia ? "" : "<p class=\"agenda-bloq-d\">" + esc(x.d) + "</p>") + "<p class=\"agenda-bloq-q\">" + esc(x.q) + "</p></div>" +
+      "<button type=\"button\" class=\"agenda-apagar\" data-bloq=\"remover\">Remover</button></article>";
+  }
+  function bloqVisivel(b) { return filtro === "todos" || b.profissional === "Todos" || b.profissional === sessao.nome; }
   function desenhar() {
     tituloPeriodo();
+    $("bloq-barra").hidden = !suporta;
+    $("bloqueios").hidden = !suporta || !bloqueios.length;
+    $("lista-bloqueios").innerHTML = suporta ? bloqueios.map(function (b) { return cartaoBloq(b, false); }).join("") : "";
     var pend = pendentes.filter(meu);
     $("pendentes").hidden = !pend.length;
     $("lista-pendentes").innerHTML = pend.map(function (it) { return cartao(it, true); }).join("");
@@ -284,6 +393,7 @@
     Object.keys(porDia).sort().forEach(function (dia) {
       var g = porDia[dia].sort(function (a, b) { return (a.horario || "99:99") < (b.horario || "99:99") ? -1 : 1; });
       html += "<section class=\"agenda-dia" + (dia === hoje ? " hoje" : "") + "\"><h3>" + esc(fmtDia(dia)) + (dia === hoje ? " <span class=\"agenda-tag-hoje\">hoje</span>" : "") + "</h3>";
+      if (suporta) html += bloqueios.filter(function (b) { return bloqVisivel(b) && bloqueioNoDia(b, dia); }).map(function (b) { return cartaoBloq(b, true); }).join("");
       html += g.length ? g.map(function (it) { return cartao(it, false); }).join("") : "<p class=\"agenda-vazio\">Nenhum horário.</p>";
       html += "</section>";
     });
@@ -291,6 +401,19 @@
   }
   function achar(id) { id = String(id || ""); return itens.concat(pendentes).filter(function (x) { return String(x.id) === id; })[0]; }
   document.addEventListener("click", function (e) {
+    var rb = e.target.closest("[data-bloq=\"remover\"]");
+    if (rb) {
+      var bart = rb.closest(".agenda-bloq"), bid = bart && bart.getAttribute("data-bid");
+      var bl = bloqueios.filter(function (b) { return b.id === bid; })[0]; if (!bl) return;
+      var dsc = descBloq(bl);
+      perguntar("Remover o bloqueio (" + dsc.t.replace("🚫 ", "") + " · " + dsc.d + " · " + quemTxt(bl.profissional) + ")? O site volta a oferecer esse dia/horário.", "Sim, remover").then(function (ok) {
+        if (!ok) return;
+        apagarBloq(bl.id).then(function (res) {
+          if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível remover o bloqueio."); return; } carregar();
+        }).catch(function () { aviso("Não foi possível remover o bloqueio."); });
+      });
+      return;
+    }
     var btn = e.target.closest("[data-acao]"); if (!btn) return;
     var art = btn.closest(".agenda-item"); if (!art) return;
     var it = achar(art.getAttribute("data-id")); if (!it) return;
@@ -370,9 +493,15 @@
     $("ag-obs").value = it ? obsSemTel(it.obs) : "";
     var per = it ? (it.periodo || "") : "";
     formAg.querySelectorAll("[name=periodo]").forEach(function (r) { r.checked = r.value === per; });
+    $("ag-dur-wrap").hidden = !suporta;
+    durMexida = !!(it && Number(it.duracao));
+    preencherDur($("ag-dur"), it ? (Number(it.duracao) || duracaoPadrao(it.servico, it.obs)) : duracaoPadrao("", ""));
     abrirDlg(dlgForm);
   }
   $("btn-novo").onclick = function () { abrirForm(null); };
+  $("ag-dur").addEventListener("change", function () { durMexida = true; });
+  $("ag-servico").addEventListener("input", function () { if (!durMexida) preencherDur($("ag-dur"), duracaoPadrao($("ag-servico").value, $("ag-obs").value)); });
+  $("ag-servico").addEventListener("change", function () { if (!durMexida) preencherDur($("ag-dur"), duracaoPadrao($("ag-servico").value, $("ag-obs").value)); });
   $("btn-cancelar").onclick = function () { fecharDlg(dlgForm); };
   formAg.addEventListener("submit", function (e) {
     e.preventDefault(); $("form-erro").hidden = true;
@@ -380,21 +509,26 @@
       data: $("ag-data").value, horario: $("ag-horario").value, periodo: (formAg.querySelector("[name=periodo]:checked") || {}).value || "",
       status: $("ag-status").value, obs: obsComTel($("ag-obs").value.trim(), $("ag-tel") ? $("ag-tel").value : "") };
     if (d.obs.length > 400) d.obs = d.obs.slice(0, 400);
+    if (suporta) d.duracao = Number($("ag-dur").value) || duracaoPadrao(d.servico, d.obs);
     if (d.cliente.length < 2) return falhaForm("Escreva o nome do cliente.");
     if (d.servico.length < 2) return falhaForm("Escreva o serviço.");
     if (!d.data) return falhaForm("Escolha o dia.");
     if (!d.horario && !d.periodo) return falhaForm("Escolha um horário ou um período.");
-    if (DEMO) {
-      var arr = lerDemo();
-      if (d.id) arr = arr.map(function (x) { return x.id === d.id ? d : x; }); else { d.id = uid(); arr.push(d); }
-      salvarDemo(arr); fecharDlg(dlgForm); carregar(); return;
-    }
-    var btn = $("btn-salvar"); btn.disabled = true;
-    var p = { acao: "salvar" }; Object.keys(d).forEach(function (k) { p[k] = d[k]; }); if (!p.id) delete p.id;
-    apiAuth(p).then(function (res) {
-      if (!res || !res.ok) return falhaForm((res && res.erro) || "Não foi possível salvar.");
-      fecharDlg(dlgForm); carregar();
-    }).catch(function () { falhaForm("Não foi possível salvar."); }).then(function () { btn.disabled = false; });
+    var seguir = d.status === "confirmado" && d.horario ? checarConflito(d.profissional, d.data, d.horario, d.duracao || 60, d.id) : Promise.resolve(true);
+    seguir.then(function (pode) {
+      if (!pode) return;
+      if (DEMO) {
+        var arr = lerDemo();
+        if (d.id) arr = arr.map(function (x) { return x.id === d.id ? d : x; }); else { d.id = uid(); arr.push(d); }
+        salvarDemo(arr); fecharDlg(dlgForm); carregar(); return;
+      }
+      var btn = $("btn-salvar"); btn.disabled = true;
+      var p = { acao: "salvar" }; Object.keys(d).forEach(function (k) { p[k] = d[k]; }); if (!p.id) delete p.id;
+      return apiAuth(p).then(function (res) {
+        if (!res || !res.ok) return falhaForm((res && res.erro) || "Não foi possível salvar.");
+        fecharDlg(dlgForm); carregar();
+      }).catch(function () { falhaForm("Não foi possível salvar."); }).then(function () { btn.disabled = false; });
+    });
   });
   function apagar(it) {
     perguntar("Apagar o horário de " + it.cliente + " (" + fmtDia(it.data) + ")?", "Sim, apagar").then(function (ok) {
@@ -414,6 +548,8 @@
     $("conf-resumo").textContent = it.cliente + " · " + it.servico + " · " + it.profissional;
     $("conf-data").value = it.data; $("conf-horario").value = it.horario || "";
     formConf.querySelectorAll("[name=periodo]").forEach(function (r) { r.checked = r.value === (it.periodo || ""); });
+    $("conf-dur-wrap").hidden = !suporta;
+    preencherDur($("conf-dur"), duracaoDe(it));
     abrirDlg(dlgConf);
   }
   $("btn-conf-cancelar").onclick = function () { fecharDlg(dlgConf); pendenteConf = null; };
@@ -422,15 +558,23 @@
     var data = $("conf-data").value, horario = $("conf-horario").value, periodo = (formConf.querySelector("[name=periodo]:checked") || {}).value || "";
     if (!data) return erroConf("Escolha o dia.");
     if (!horario && !periodo) return erroConf("Escolha um horário ou um período.");
-    if (DEMO) {
-      var id = pendenteConf.id;
-      salvarDemo(lerDemo().map(function (x) { if (x.id !== id) return x; var y = JSON.parse(JSON.stringify(x)); y.data = data; y.horario = horario; y.periodo = periodo; y.status = "confirmado"; return y; }));
-      fecharDlg(dlgConf); pendenteConf = null; carregar(); return;
-    }
-    apiAuth({ acao: "confirmar", id: pendenteConf.id, data: data, horario: horario, periodo: periodo }).then(function (res) {
-      if (!res || !res.ok) return erroConf((res && res.erro) || "Não foi possível confirmar.");
-      fecharDlg(dlgConf); pendenteConf = null; carregar();
-    }).catch(function () { erroConf("Não foi possível confirmar."); });
+    var dur = suporta ? (Number($("conf-dur").value) || duracaoDe(pendenteConf)) : 0;
+    var it0 = pendenteConf;
+    var seguir = horario ? checarConflito(it0.profissional, data, horario, dur || 60, it0.id) : Promise.resolve(true);
+    seguir.then(function (pode) {
+      if (!pode) return;
+      if (DEMO) {
+        var id = it0.id;
+        salvarDemo(lerDemo().map(function (x) { if (x.id !== id) return x; var y = JSON.parse(JSON.stringify(x)); y.data = data; y.horario = horario; y.periodo = periodo; y.status = "confirmado"; if (dur) y.duracao = dur; return y; }));
+        fecharDlg(dlgConf); pendenteConf = null; carregar(); return;
+      }
+      var pc = { acao: "confirmar", id: it0.id, data: data, horario: horario, periodo: periodo };
+      if (suporta) pc.duracao = dur;
+      return apiAuth(pc).then(function (res) {
+        if (!res || !res.ok) return erroConf((res && res.erro) || "Não foi possível confirmar.");
+        fecharDlg(dlgConf); pendenteConf = null; carregar();
+      }).catch(function () { erroConf("Não foi possível confirmar."); });
+    });
   });
   function recusar(it) {
     perguntar("Recusar o pedido de " + it.cliente + "?", "Sim, recusar").then(function (ok) {
@@ -441,6 +585,68 @@
       }).catch(function () { aviso("Não foi possível recusar."); });
     });
   }
+
+  /* ---------- bloquear dia ou horário ---------- */
+  var dlgBloq = $("dlg-bloqueio"), formBloq = $("form-bloqueio");
+  function erroBloq(m) { $("bloq-erro").hidden = !m; $("bloq-erro").textContent = m || ""; }
+  function tipoBloq() { return (formBloq.querySelector("[name=bloq-tipo]:checked") || {}).value || "dia"; }
+  function resumoBloq() {
+    var ini = $("bloq-inicio").value, dur = Number($("bloq-dur").value) || 0, m = minutos(ini);
+    $("bloq-resumo").textContent = m === null ? "" : "Fica bloqueado das " + fmtMin(m) + " às " + fmtMin(m + dur) + ".";
+  }
+  function ajustarTipoBloq() {
+    var faixa = tipoBloq() === "faixa";
+    $("bloq-bloco-dia").hidden = faixa; $("bloq-bloco-faixa").hidden = !faixa; resumoBloq();
+  }
+  function abrirBloq() {
+    erroBloq(""); formBloq.reset();
+    formBloq.querySelectorAll("[name=bloq-quem]").forEach(function (r) { r.checked = r.value === (sessao.nome || "Jho"); });
+    formBloq.querySelectorAll("[name=bloq-tipo]").forEach(function (r) { r.checked = r.value === "dia"; });
+    $("bloq-data").value = isoLocal(ancora < hojeZero() ? hojeZero() : ancora);
+    $("bloq-ate").value = ""; $("bloq-inicio").value = ""; $("bloq-motivo").value = "";
+    preencherDur($("bloq-dur"), 120);
+    ajustarTipoBloq(); abrirDlg(dlgBloq);
+  }
+  $("btn-bloquear").onclick = abrirBloq;
+  $("btn-bloq-cancelar").onclick = function () { fecharDlg(dlgBloq); };
+  formBloq.querySelectorAll("[name=bloq-tipo]").forEach(function (r) { r.addEventListener("change", ajustarTipoBloq); });
+  $("bloq-inicio").addEventListener("input", resumoBloq);
+  $("bloq-dur").addEventListener("change", resumoBloq);
+  formBloq.addEventListener("submit", function (e) {
+    e.preventDefault(); erroBloq("");
+    var quem = (formBloq.querySelector("[name=bloq-quem]:checked") || {}).value || "";
+    var faixa = tipoBloq() === "faixa", data = $("bloq-data").value, ate = $("bloq-ate").value;
+    var ini = $("bloq-inicio").value, dur = Number($("bloq-dur").value) || 0, motivo = $("bloq-motivo").value.trim();
+    if (!quem) return erroBloq("Escolha quem fica indisponível: Jho, Bia ou os dois.");
+    if (!data) return erroBloq("Escolha o dia.");
+    if (data < isoLocal(hojeZero())) return erroBloq("Escolha um dia a partir de hoje.");
+    var p = { data: data, profissional: quem, motivo: motivo };
+    if (faixa) {
+      if (minutos(ini) === null) return erroBloq("Escolha a hora em que começa.");
+      p.inicio = ini; p.duracao = dur;
+    } else if (ate) {
+      if (ate < data) return erroBloq("O último dia precisa ser depois do primeiro.");
+      if (ate !== data) p.ate = ate;
+    }
+    var de = data, fimDia = faixa ? data : (p.ate || data);
+    $("btn-bloq-salvar").disabled = true;
+    itensDoIntervalo(de, fimDia).then(function (lista) {
+      var afetados = lista.filter(function (x) {
+        if (x.status !== "confirmado" || !(quem === "Todos" || x.profissional === quem)) return false;
+        if (!faixa) return true;
+        var xi = minutos(x.horario); if (xi === null) return false;
+        return xi < minutos(ini) + dur && minutos(ini) < xi + duracaoDe(x);
+      });
+      if (!afetados.length) return true;
+      return perguntar("⚠ Já tem horário confirmado nesse bloqueio: " + afetados.slice(0, 3).map(function (x) { return x.cliente + " (" + fmtDiaCurto(x.data) + (x.horario ? ", " + fmtHora(x.horario) : "") + ")"; }).join("; ") + (afetados.length > 3 ? " e mais " + (afetados.length - 3) : "") + ". Bloquear mesmo assim? Os horários já marcados continuam na agenda.", "Bloquear mesmo assim");
+    }).then(function (pode) {
+      if (!pode) return;
+      return criarBloq(p).then(function (res) {
+        if (!res || !res.ok) return erroBloq((res && res.erro) || "Não foi possível bloquear.");
+        fecharDlg(dlgBloq); carregar();
+      });
+    }).catch(function () { erroBloq("Não foi possível bloquear. Confira a internet."); }).then(function () { $("btn-bloq-salvar").disabled = false; });
+  });
 
   /* ---------- início ---------- */
   avisoDemo();

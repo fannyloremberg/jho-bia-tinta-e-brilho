@@ -1,5 +1,7 @@
 /**
- * Agenda do Jho & Bia · Tinta e Brilho — código do Apps Script
+ * Agenda do Jho & Bia · Tinta e Brilho — código do Apps Script (versão 13)
+ * Novidades da v13: bloquear dias/horários (aba "Bloqueios"), duração dos
+ * atendimentos (coluna "duracao") e leitura pública só do que está OCUPADO.
  * Cole este arquivo no editor do Apps Script (veja GUIA-AGENDA.txt).
  * Planilha NOVA e separada da do Studio Vilela.
  *
@@ -16,14 +18,30 @@
 var PROFISSIONAIS = { Jho: true, Bia: true };
 var PROPRIEDADE_SENHA = { Jho: 'SENHA_JHO', Bia: 'SENHA_BIA' };
 var STATUS_OK = { aguardando: true, confirmado: true, recusado: true };
-var COLUNAS = ['id', 'data', 'horario', 'periodo', 'cliente', 'servico', 'profissional', 'status', 'obs', 'criado', 'atualizado'];
+var VERSAO = 13;
+var COLUNAS = ['id', 'data', 'horario', 'periodo', 'cliente', 'servico', 'profissional', 'status', 'obs', 'criado', 'atualizado', 'duracao'];
+var ABA_BLOQUEIOS = 'Bloqueios';
+var COLUNAS_BLOQ = ['id', 'data', 'ate', 'inicio', 'fim', 'profissional', 'motivo', 'criado', 'por'];
+var MAX_BLOQUEIOS = 400;
+var MAX_DIAS_BLOQUEIO = 120;
+var DIAS_A_FRENTE = 240;
+var DURACAO_MIN = 5;
+var DURACAO_MAX = 720;
 var TOKEN_HORAS = 24 * 30; // o celular fica conectado por 30 dias
 var MAX_PEDIDOS_10MIN = 20;
 var MAX_PEDIDOS_MESMO_NOME_1H = 4;
 var TAM_MAX = { cliente: 80, servico: 80, periodo: 20, horario: 8, obs: 400, profissional: 20, data: 10 };
 
-function doGet() {
-  return json_({ ok: true, servico: 'agenda-jho-bia' });
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (String(p.acao || '') === 'ocupados') {
+    try {
+      return json_(ocupados_());
+    } catch (err) {
+      return json_({ ok: false, erro: 'Não foi possível ler os horários.' });
+    }
+  }
+  return json_({ ok: true, servico: 'agenda-jho-bia', versao: VERSAO });
 }
 
 function doPost(e) {
@@ -52,6 +70,9 @@ function tratar_(b) {
   if (acao === 'apagar') return apagar_(b);
   if (acao === 'confirmar') return confirmar_(b, sess);
   if (acao === 'recusar') return recusar_(b, sess);
+  if (acao === 'bloqueios') return listarBloqueios_(b);
+  if (acao === 'bloquear') return bloquear_(b, sess);
+  if (acao === 'desbloquear') return desbloquear_(b);
   return { ok: false, erro: 'Ação não reconhecida.' };
 }
 
@@ -131,8 +152,32 @@ function planilha_() {
     sh.setColumnWidth(5, 180);
     sh.setColumnWidth(6, 160);
     sh.setColumnWidth(9, 220);
+    colunasOk_ = true;
   }
+  garantirColunas_(sh);
   return sh;
+}
+
+var colunasOk_ = false;
+
+// Planilhas criadas antes da v13 ganham a coluna "duracao" sozinhas.
+function garantirColunas_(sh) {
+  if (colunasOk_) return;
+  var n = Math.max(sh.getLastColumn(), 1);
+  var cab = sh.getRange(1, 1, 1, n).getDisplayValues()[0].map(function (c) { return String(c).trim(); });
+  COLUNAS.forEach(function (c) {
+    if (cab.indexOf(c) < 0) {
+      var vazio = cab.indexOf('');
+      var col = vazio >= 0 ? vazio + 1 : cab.length + 1;
+      sh.getRange(1, col).setValue(c).setFontWeight('bold');
+      if (vazio >= 0) cab[vazio] = c; else cab.push(c);
+    }
+  });
+  colunasOk_ = true;
+}
+
+function cabecalho_(sh) {
+  return sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getDisplayValues()[0].map(function (c) { return String(c).trim(); });
 }
 
 function linhas_() {
@@ -165,7 +210,8 @@ function publico_(item) {
     servico: item.servico,
     profissional: item.profissional,
     status: item.status,
-    obs: item.obs
+    obs: item.obs,
+    duracao: item.duracao
   };
 }
 
@@ -181,19 +227,23 @@ function gravarNovo_(dados) {
   var sh = planilha_();
   var agora = agoraISO_();
   var id = novoId_();
-  sh.appendRow([
-    id,
-    dados.data,
-    dados.horario || '',
-    dados.periodo || '',
-    dados.cliente,
-    dados.servico,
-    dados.profissional,
-    dados.status,
-    dados.obs || '',
-    agora,
-    agora
-  ]);
+  var valor = {
+    id: id,
+    data: dados.data,
+    horario: dados.horario || '',
+    periodo: dados.periodo || '',
+    cliente: dados.cliente,
+    servico: dados.servico,
+    profissional: dados.profissional,
+    status: dados.status,
+    obs: dados.obs || '',
+    criado: agora,
+    atualizado: agora,
+    duracao: dados.duracao || ''
+  };
+  // Escreve pelo nome da coluna (a ordem das colunas na planilha não importa).
+  var linha = cabecalho_(sh).map(function (c) { return valor[c] !== undefined ? valor[c] : ''; });
+  sh.appendRow(linha);
   dados.id = id;
   return dados;
 }
@@ -250,6 +300,9 @@ function camposComuns_(b) {
     periodo: cortar_(b.periodo, TAM_MAX.periodo),
     obs: cortar_(b.obs, TAM_MAX.obs)
   };
+  var dur = validarDuracao_(b.duracao);
+  if (dur.erro) return { erro: dur.erro };
+  dados.duracao = dur.valor;
   if (dados.cliente.length < 2) return { erro: 'Informe o nome do cliente.' };
   if (dados.servico.length < 2) return { erro: 'Informe o serviço.' };
   if (!PROFISSIONAIS[dados.profissional]) return { erro: 'Escolha Jho ou Bia.' };
@@ -294,6 +347,7 @@ function criarPedidoPublico_(b) {
   lock.waitLock(8000);
   try {
     v.dados.status = 'aguardando';
+    v.dados.duracao = ''; // quem define a duração é o Jho/a Bia ao confirmar
     var item = gravarNovo_(v.dados);
     return { ok: true, id: item.id, status: 'aguardando' };
   } finally {
@@ -318,7 +372,7 @@ function listar_(b) {
     if (ha !== hb) return ha < hb ? -1 : 1;
     return 0;
   });
-  return { ok: true, itens: itens.map(publico_) };
+  return { ok: true, versao: VERSAO, itens: itens.map(publico_) };
 }
 
 function achar_(id) {
@@ -351,7 +405,8 @@ function salvar_(b, sess) {
         servico: v.dados.servico,
         profissional: v.dados.profissional,
         status: status,
-        obs: v.dados.obs
+        obs: v.dados.obs,
+        duracao: v.dados.duracao
       });
       item = achar_(b.id);
       return { ok: true, item: publico_(item) };
@@ -395,6 +450,11 @@ function confirmar_(b, sess) {
   if (b.periodo !== undefined && b.periodo !== null) {
     campos.periodo = cortar_(b.periodo, TAM_MAX.periodo);
   }
+  if (b.duracao !== undefined && b.duracao !== null) {
+    var dur = validarDuracao_(b.duracao);
+    if (dur.erro) return { ok: false, erro: dur.erro };
+    campos.duracao = dur.valor;
+  }
   var lock = LockService.getScriptLock();
   lock.waitLock(8000);
   try {
@@ -416,4 +476,275 @@ function recusar_(b, sess) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------- datas e horas (v13) ---------- */
+
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+
+function hoje_() {
+  return Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+}
+
+// Aceita 2026-12-10 ou 10/12/2026 e devolve AAAA-MM-DD ('' se não entender).
+function normData_(v) {
+  var s = String(v || '').trim();
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) return m[3] + '-' + pad2_(Number(m[2])) + '-' + pad2_(Number(m[1]));
+  return '';
+}
+
+// Aceita 9:30, 09:30 ou 09:30:00 e devolve HH:MM ('' se não entender).
+function normHora_(v) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(String(v || '').trim());
+  if (!m) return '';
+  var h = Number(m[1]), mi = Number(m[2]);
+  if (h > 23 || mi > 59) return '';
+  return pad2_(h) + ':' + pad2_(mi);
+}
+
+function toMin_(hhmm) {
+  var p = hhmm.split(':');
+  return Number(p[0]) * 60 + Number(p[1]);
+}
+
+function fmtMin_(m) {
+  if (m >= 1440) return '24:00';
+  return pad2_(Math.floor(m / 60)) + ':' + pad2_(m % 60);
+}
+
+function addDias_(iso, n) {
+  var p = iso.split('-');
+  var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n));
+  return d.getUTCFullYear() + '-' + pad2_(d.getUTCMonth() + 1) + '-' + pad2_(d.getUTCDate());
+}
+
+function diasEntre_(a, b) {
+  var pa = a.split('-'), pb = b.split('-');
+  return Math.round((Date.UTC(+pb[0], +pb[1] - 1, +pb[2]) - Date.UTC(+pa[0], +pa[1] - 1, +pa[2])) / 86400000);
+}
+
+// '' (sem duração) ou um número de minutos (5 a 720, de 5 em 5).
+function validarDuracao_(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return { valor: '' };
+  var n = Math.round(Number(String(v).replace(',', '.')));
+  if (isNaN(n) || n < DURACAO_MIN || n > DURACAO_MAX) {
+    return { erro: 'Duração inválida. Use de 5 minutos até 12 horas.' };
+  }
+  return { valor: Math.round(n / 5) * 5 };
+}
+
+// Duração sugerida quando ninguém definiu (mesma regra do site).
+function duracaoPadrao_(servico, obs) {
+  servico = String(servico || '');
+  obs = String(obs || '');
+  if (/piercing/i.test(servico)) {
+    var m = /\((\d)(\+| ou mais)?\s*furo/i.exec(servico);
+    var n = m ? Number(m[1]) : 1;
+    return 30 + (n - 1) * 15;
+  }
+  var t = /Tamanho:\s*([^.]+)\./i.exec(obs);
+  var tam = t ? t[1].toLowerCase() : '';
+  if (/at[eé] 5/.test(tam)) return 60;
+  if (/^5/.test(tam)) return 120;
+  if (/^10/.test(tam)) return 180;
+  if (/^15/.test(tam)) return 240;
+  if (/maior/.test(tam)) return 300;
+  return 120;
+}
+
+/* ---------- bloqueios (v13) ---------- */
+
+function planilhaBloq_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(ABA_BLOQUEIOS);
+  if (!sh) {
+    sh = ss.insertSheet(ABA_BLOQUEIOS);
+    sh.appendRow(COLUNAS_BLOQ);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, COLUNAS_BLOQ.length).setFontWeight('bold');
+    sh.setColumnWidths(1, COLUNAS_BLOQ.length, 120);
+    sh.setColumnWidth(7, 220);
+  }
+  return sh;
+}
+
+function linhasBloq_() {
+  var sh = planilhaBloq_();
+  var vals = sh.getDataRange().getDisplayValues();
+  if (!vals.length) return [];
+  var cab = vals[0].map(function (c) { return String(c).trim(); });
+  var idx = {};
+  COLUNAS_BLOQ.forEach(function (c) { idx[c] = cab.indexOf(c); });
+  var out = [];
+  for (var i = 1; i < vals.length; i++) {
+    var row = vals[i];
+    if (idx.id < 0 || !row[idx.id]) continue;
+    var it = { _linha: i + 1 };
+    COLUNAS_BLOQ.forEach(function (c) { it[c] = idx[c] >= 0 ? String(row[idx[c]] || '').trim() : ''; });
+    it.data = normData_(it.data);
+    it.ate = normData_(it.ate);
+    it.inicio = normHora_(it.inicio);
+    it.fim = it.fim === '24:00' ? '24:00' : normHora_(it.fim);
+    if (!it.data) continue;
+    out.push(it);
+  }
+  return out;
+}
+
+function publicoBloq_(it) {
+  return {
+    id: it.id,
+    data: it.data,
+    ate: it.ate,
+    inicio: it.inicio,
+    fim: it.fim,
+    profissional: it.profissional,
+    motivo: it.motivo,
+    por: it.por
+  };
+}
+
+function listarBloqueios_(b) {
+  var hoje = hoje_();
+  var itens = linhasBloq_().filter(function (it) {
+    return (it.ate || it.data) >= hoje;
+  });
+  itens.sort(function (a, c) {
+    if (a.data !== c.data) return a.data < c.data ? -1 : 1;
+    var ha = a.inicio || '00:00', hc = c.inicio || '00:00';
+    return ha < hc ? -1 : ha > hc ? 1 : 0;
+  });
+  return { ok: true, versao: VERSAO, itens: itens.map(publicoBloq_) };
+}
+
+function bloquear_(b, sess) {
+  var data = normData_(cortar_(b.data, TAM_MAX.data));
+  if (!data || validarData_(data)) return { ok: false, erro: 'Escolha o dia do bloqueio.' };
+  if (data < hoje_()) return { ok: false, erro: 'Escolha um dia a partir de hoje.' };
+
+  var prof = cortar_(b.profissional || sess.nome, 20);
+  if (/^(todos|todas|estudio|estúdio)$/i.test(prof)) prof = 'Todos';
+  else prof = normalizarProf_(prof);
+  if (prof !== 'Todos' && !PROFISSIONAIS[prof]) return { ok: false, erro: 'Escolha Jho, Bia ou Todos.' };
+
+  var ate = '', inicio = '', fim = '';
+  var ini = normHora_(b.inicio);
+  if (String(b.inicio || '').trim() && !ini) return { ok: false, erro: 'Horário inválido.' };
+  if (ini) {
+    var fimMin;
+    if (b.duracao !== undefined && b.duracao !== null && String(b.duracao).trim() !== '') {
+      var dur = validarDuracao_(b.duracao);
+      if (dur.erro) return { ok: false, erro: dur.erro };
+      fimMin = Math.min(1440, toMin_(ini) + dur.valor);
+    } else {
+      var f = normHora_(b.fim);
+      if (!f) return { ok: false, erro: 'Informe até que horas (ou a duração).' };
+      fimMin = toMin_(f);
+    }
+    if (fimMin <= toMin_(ini)) return { ok: false, erro: 'O horário final precisa ser depois do inicial.' };
+    inicio = ini;
+    fim = fmtMin_(fimMin);
+  } else {
+    ate = normData_(cortar_(b.ate, TAM_MAX.data));
+    if (String(b.ate || '').trim() && !ate) return { ok: false, erro: 'Dia final inválido.' };
+    if (ate) {
+      if (ate < data) return { ok: false, erro: 'O último dia precisa ser depois do primeiro.' };
+      if (diasEntre_(data, ate) > MAX_DIAS_BLOQUEIO) return { ok: false, erro: 'Bloqueie no máximo ' + MAX_DIAS_BLOQUEIO + ' dias de uma vez.' };
+      if (ate === data) ate = '';
+    }
+  }
+  var motivo = cortar_(b.motivo, 60);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(8000);
+  try {
+    var sh = planilhaBloq_();
+    if (linhasBloq_().length >= MAX_BLOQUEIOS) {
+      return { ok: false, erro: 'Muitos bloqueios guardados. Remova os antigos primeiro.' };
+    }
+    var id = 'bl-' + Utilities.getUuid().replace(/-/g, '').substring(0, 14);
+    var cab = cabecalho_bloq_(sh);
+    var valor = { id: id, data: data, ate: ate, inicio: inicio, fim: fim, profissional: prof, motivo: motivo, criado: agoraISO_(), por: sess.nome };
+    var linha = cab.map(function (c) { return valor[c] !== undefined ? valor[c] : ''; });
+    var r = sh.getLastRow() + 1;
+    // Guarda datas e horas como TEXTO (a planilha não converte nada).
+    sh.getRange(r, 1, 1, linha.length).setNumberFormat('@').setValues([linha]);
+    return { ok: true, item: publicoBloq_(valor) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cabecalho_bloq_(sh) {
+  return sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getDisplayValues()[0].map(function (c) { return String(c).trim(); });
+}
+
+function desbloquear_(b) {
+  var id = String(b.id || '');
+  if (!id) return { ok: false, erro: 'Bloqueio não encontrado.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(8000);
+  try {
+    var todos = linhasBloq_();
+    for (var i = 0; i < todos.length; i++) {
+      if (todos[i].id === id) {
+        planilhaBloq_().deleteRow(todos[i]._linha);
+        return { ok: true };
+      }
+    }
+    return { ok: false, erro: 'Bloqueio não encontrado.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- o que está ocupado (público, sem nomes) ---------- */
+
+function ocupados_() {
+  var hoje = hoje_();
+  var limite = addDias_(hoje, DIAS_A_FRENTE);
+  var out = { Jho: { dias: [], faixas: {} }, Bia: { dias: [], faixas: {} } };
+
+  function dia(prof, d) {
+    if (out[prof].dias.indexOf(d) < 0) out[prof].dias.push(d);
+  }
+  function faixa(prof, d, ini, fim) {
+    if (!out[prof].faixas[d]) out[prof].faixas[d] = [];
+    out[prof].faixas[d].push([fmtMin_(ini), fmtMin_(fim)]);
+  }
+
+  linhasBloq_().forEach(function (bl) {
+    var profs = bl.profissional === 'Todos' ? ['Jho', 'Bia'] : (out[bl.profissional] ? [bl.profissional] : []);
+    var ultimo = bl.ate || bl.data;
+    if (ultimo < hoje || bl.data > limite) return;
+    if (bl.inicio) {
+      var fimMin = bl.fim ? (bl.fim === '24:00' ? 1440 : toMin_(bl.fim)) : 1440;
+      profs.forEach(function (p) { faixa(p, bl.data, toMin_(bl.inicio), fimMin); });
+    } else {
+      var d = bl.data < hoje ? hoje : bl.data;
+      var n = 0;
+      while (d <= ultimo && d <= limite && n < 400) {
+        profs.forEach(function (p) { dia(p, d); });
+        d = addDias_(d, 1);
+        n++;
+      }
+    }
+  });
+
+  linhas_().forEach(function (it) {
+    if (it.status !== 'confirmado' || !out[it.profissional]) return;
+    var d = normData_(it.data);
+    var h = normHora_(it.horario);
+    if (!d || !h || d < hoje || d > limite) return;
+    var dur = Number(it.duracao) || duracaoPadrao_(it.servico, it.obs);
+    var ini = toMin_(h);
+    faixa(it.profissional, d, ini, Math.min(1440, ini + dur));
+  });
+
+  out.Jho.dias.sort();
+  out.Bia.dias.sort();
+  return { ok: true, versao: VERSAO, hoje: hoje, ocupado: out };
 }

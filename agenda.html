@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=12">
+<link rel="stylesheet" href="css/style.css?v=13">
 </head>
 <body class="agenda-pag">
 <header class="topo">
@@ -54,6 +54,15 @@
         <button type="button" class="agenda-sair" id="btn-sair">Sair</button>
       </div>
     </div>
+
+    <div class="agenda-bloq-barra" id="bloq-barra" hidden>
+      <button type="button" class="btn agenda-bloquear" id="btn-bloquear">🚫 Bloquear dia ou horário</button>
+    </div>
+
+    <section class="agenda-bloqueios" id="bloqueios" hidden aria-labelledby="bloq-lista-titulo">
+      <h2 id="bloq-lista-titulo">🚫 Bloqueios (o site não oferece)</h2>
+      <div id="lista-bloqueios"></div>
+    </section>
 
     <section class="agenda-pendentes" id="pendentes" hidden aria-labelledby="pend-titulo">
       <h2 id="pend-titulo">⏳ Pedidos aguardando confirmação</h2>
@@ -110,6 +119,11 @@
       <label><input type="radio" name="periodo" value="Tarde"> Tarde</label>
       <label><input type="radio" name="periodo" value="Noite"> Noite</label>
     </fieldset>
+    <div id="ag-dur-wrap" hidden>
+      <label for="ag-dur">Quanto tempo dura?</label>
+      <select id="ag-dur"></select>
+      <p class="agenda-dica">Nesse tempo o site não deixa outro cliente marcar com você.</p>
+    </div>
     <label for="ag-status">Situação</label>
     <select id="ag-status"><option value="confirmado">Confirmado</option><option value="aguardando">Aguardando</option></select>
     <label for="ag-tel">WhatsApp do cliente (opcional)</label>
@@ -139,6 +153,11 @@
       <label><input type="radio" name="periodo" value="Tarde"> Tarde</label>
       <label><input type="radio" name="periodo" value="Noite"> Noite</label>
     </fieldset>
+    <div id="conf-dur-wrap" hidden>
+      <label for="conf-dur">Quanto tempo dura?</label>
+      <select id="conf-dur"></select>
+      <p class="agenda-dica">Nesse tempo o site não deixa outro cliente marcar com você.</p>
+    </div>
     <p id="conf-erro" class="agenda-erro" hidden></p>
     <div class="agenda-dlg-acoes">
       <button type="submit" class="btn ouro">✔ Confirmar</button>
@@ -148,6 +167,44 @@
 </dialog>
 
 
+<dialog id="dlg-bloqueio" class="agenda-dlg" aria-labelledby="bloq-titulo">
+  <form id="form-bloqueio" method="dialog" novalidate>
+    <h2 id="bloq-titulo">🚫 Bloquear dia ou horário</h2>
+    <p class="sub">Tudo que for bloqueado some das opções do site (Ryu). Vocês continuam vendo na agenda.</p>
+    <fieldset class="agenda-periodos">
+      <legend>Quem fica indisponível?</legend>
+      <label><input type="radio" name="bloq-quem" value="Jho"> Jho</label>
+      <label><input type="radio" name="bloq-quem" value="Bia"> Bia</label>
+      <label><input type="radio" name="bloq-quem" value="Todos"> Os dois</label>
+    </fieldset>
+    <fieldset class="agenda-periodos">
+      <legend>O que bloquear?</legend>
+      <label><input type="radio" name="bloq-tipo" value="dia" checked> Dia inteiro</label>
+      <label><input type="radio" name="bloq-tipo" value="faixa"> Só um horário</label>
+    </fieldset>
+    <label for="bloq-data">Dia</label>
+    <input id="bloq-data" type="date">
+    <div id="bloq-bloco-dia">
+      <label for="bloq-ate">Até o dia (só se for mais de um dia)</label>
+      <input id="bloq-ate" type="date">
+    </div>
+    <div id="bloq-bloco-faixa" hidden>
+      <label for="bloq-inicio">Começa às</label>
+      <input id="bloq-inicio" type="time">
+      <label for="bloq-dur">Por quanto tempo?</label>
+      <select id="bloq-dur"></select>
+      <p id="bloq-resumo" class="agenda-dica"></p>
+    </div>
+    <label for="bloq-motivo">Motivo (opcional, só vocês veem)</label>
+    <input id="bloq-motivo" type="text" maxlength="60" autocomplete="off" placeholder="folga, viagem, evento…">
+    <p id="bloq-erro" class="agenda-erro" hidden></p>
+    <div class="agenda-dlg-acoes">
+      <button type="submit" class="btn ouro" id="btn-bloq-salvar">🚫 Bloquear</button>
+      <button type="button" class="agenda-sair" id="btn-bloq-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-confirma" class="agenda-dlg" aria-labelledby="confirma-msg">
   <p id="confirma-msg" class="sub"></p>
   <div class="agenda-dlg-acoes">
@@ -156,7 +213,7 @@
   </div>
 </dialog>
 
-<script src="js/config.js?v=12"></script>
-<script src="js/agenda.js?v=12"></script>
+<script src="js/config.js?v=13"></script>
+<script src="js/agenda.js?v=13"></script>
 </body>
 </html>
