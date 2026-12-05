@@ -20,6 +20,11 @@
   var pendenteConf = null;
   var suporta = DEMO;      // true quando o Apps Script já é a versão 13 (bloqueios e duração)
   var bloqueios = [];
+  var cacheItens = [];
+  var cacheDe = "";
+  var bloqOk = false;
+  var cargaId = 0;
+  var ocupadas = 0;
   var durMexida = false;
   var DURACOES = [15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 300, 360, 480];
   var $ = function (id) { return document.getElementById(id); };
@@ -137,13 +142,14 @@
   function confirmarPeloWhats(it) {
     if (!it || it.status !== "aguardando") return;
     if (DEMO) {
-      salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "confirmado"; } return x; }));
-      carregar(); return;
+      var y = null;
+      salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "confirmado"; y = x; } return x; }));
+      if (y) upsertItem(y); else carregar(); return;
     }
     var pc = { acao: "confirmar", id: it.id, data: it.data || "", horario: it.horario || "", periodo: it.periodo || "" };
     if (suporta && it.horario) pc.duracao = duracaoDe(it);
     apiAuth(pc).then(function (res) {
-      if (res && res.ok) carregar();
+      if (res && res.ok) upsertItem(res.item || it);
     }).catch(function () {});
   }
 
@@ -234,7 +240,43 @@
     if (DEMO) { salvarBloqDemo(lerBloqDemo().filter(function (b) { return b.id !== id; })); return Promise.resolve({ ok: true }); }
     return apiAuth({ acao: "desbloquear", id: id });
   }
-  function itensDoIntervalo(de, ate) { return listar(de, ate).then(function (r) { return (r && r.itens) || []; }).catch(function () { return []; }); }
+  function itensDoIntervalo(de, ate) {
+    if (cacheDe && (!de || de >= cacheDe)) {
+      return Promise.resolve(cacheItens.filter(function (it) {
+        if (de && it.data < de) return false;
+        if (ate && it.data > ate) return false;
+        return true;
+      }));
+    }
+    return listar(de, ate).then(function (r) { return (r && r.itens) || []; }).catch(function () { return []; });
+  }
+  function setOcupada(on) {
+    ocupadas += on ? 1 : -1;
+    if (ocupadas < 0) ocupadas = 0;
+    var o = ocupadas > 0;
+    document.body.classList.toggle("agenda-ocupada", o);
+    var bar = document.querySelector(".agenda-barra");
+    if (bar) bar.classList.toggle("ocupada", o);
+    var lista = $("lista-agenda");
+    if (lista) lista.classList.toggle("ocupada", o);
+  }
+  function aplicarCache() {
+    var i = intervalo(), hoje = isoLocal(hojeZero());
+    itens = cacheItens.filter(function (it) { return it.status !== "recusado" && it.data >= i.de && it.data <= i.ate; });
+    pendentes = cacheItens.filter(function (it) { return it.status === "aguardando" && it.data >= hoje; });
+    desenhar();
+  }
+  function upsertItem(it) {
+    if (!it || !it.id) return;
+    var achou = false;
+    cacheItens = cacheItens.map(function (x) { if (String(x.id) === String(it.id)) { achou = true; return it; } return x; });
+    if (!achou) cacheItens.push(it);
+    aplicarCache();
+  }
+  function tirarItem(id) {
+    cacheItens = cacheItens.filter(function (x) { return String(x.id) !== String(id); });
+    aplicarCache();
+  }
 
   /* ---------- conflitos (bloqueios e horários já marcados) ---------- */
   function bloqueiaProf(b, prof) { return b.profissional === "Todos" || b.profissional === prof; }
@@ -287,7 +329,7 @@
     }).then(function () { btn.disabled = false; });
   }
   function sair() {
-    sessao = { nome: "", token: "" }; limparSessao(); itens = []; pendentes = []; bloqueios = []; suporta = DEMO;
+    sessao = { nome: "", token: "" }; limparSessao(); itens = []; pendentes = []; bloqueios = []; cacheItens = []; cacheDe = ""; bloqOk = false; suporta = DEMO;
     telaLogada(false); $("form-entrar").reset();
     var n = ""; try { n = localStorage.getItem(LS_DONO) || ""; } catch (e) {}
     if (n) { var r = document.querySelector("[name=nome][value=\"" + n + "\"]"); if (r) r.checked = true; }
@@ -334,19 +376,41 @@
   $("nav-hoje").onclick = function () { ancora = hojeZero(); carregar(); };
 
   /* ---------- carregar / desenhar ---------- */
-  function carregar() {
+  function carregar(forcar) {
     tituloPeriodo();
-    $("lista-agenda").innerHTML = "<p class=\"sub\">Carregando…</p>";
-    var i = intervalo();
-    Promise.all([listar(i.de, i.ate), listar(isoLocal(hojeZero()), "")]).then(function (r) {
-      if (!r[0] || !r[0].ok) { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">" + esc((r[0] && r[0].erro) || "Não foi possível carregar a agenda.") + "</p>"; return null; }
-      itens = r[0].itens || [];
-      pendentes = ((r[1] && r[1].itens) || []).filter(function (x) { return x.status === "aguardando"; });
-      suporta = DEMO || Number(r[0].versao) >= 13;
-      if (!suporta) { bloqueios = []; return true; }
-      return listarBloq().then(function (b) { bloqueios = b; return true; });
-    }).then(function (ok) { if (ok) desenhar(); })
-    .catch(function () { $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">Não foi possível carregar a agenda. Confira a internet.</p>"; });
+    var i = intervalo(), hoje = isoLocal(hojeZero());
+    var de = i.de < hoje ? i.de : hoje;
+    if (!forcar && cacheDe && de >= cacheDe && (bloqOk || !suporta)) { aplicarCache(); return; }
+    if (DEMO) {
+      cacheItens = lerDemo(); cacheDe = "0000-01-01";
+      suporta = true; bloqueios = lerBloqDemo(); bloqOk = true;
+      aplicarCache(); return;
+    }
+    var id = ++cargaId;
+    var primeiro = !cacheItens.length;
+    if (primeiro) $("lista-agenda").innerHTML = "<p class=\"sub\">Carregando…</p>";
+    setOcupada(true);
+    listar(de, "").then(function (r) {
+      if (id !== cargaId) return;
+      if (!r || !r.ok) {
+        if (primeiro) $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">" + esc((r && r.erro) || "Não foi possível carregar a agenda.") + "</p>";
+        else aviso((r && r.erro) || "Não foi possível atualizar a agenda.");
+        return;
+      }
+      cacheItens = r.itens || [];
+      cacheDe = de;
+      suporta = Number(r.versao) >= 13;
+      if (!suporta) { bloqueios = []; bloqOk = true; aplicarCache(); return; }
+      if (bloqOk && !forcar) { aplicarCache(); return; }
+      return listarBloq().then(function (b) {
+        if (id !== cargaId) return;
+        bloqueios = b; bloqOk = true; aplicarCache();
+      });
+    }).catch(function () {
+      if (id !== cargaId) return;
+      if (primeiro) $("lista-agenda").innerHTML = "<p class=\"agenda-erro\">Não foi possível carregar a agenda. Confira a internet.</p>";
+      else aviso("Não foi possível atualizar a agenda. Confira a internet.");
+    }).then(function () { if (id === cargaId) setOcupada(false); });
   }
   function meu(it) { return filtro === "todos" || it.profissional === sessao.nome; }
   function cartao(it, comDia) {
@@ -408,9 +472,13 @@
       var dsc = descBloq(bl);
       perguntar("Remover o bloqueio (" + dsc.t.replace("🚫 ", "") + " · " + dsc.d + " · " + quemTxt(bl.profissional) + ")? O site volta a oferecer esse dia/horário.", "Sim, remover").then(function (ok) {
         if (!ok) return;
+        if (document.body.classList.contains("agenda-ocupada")) return;
+        setOcupada(true);
         apagarBloq(bl.id).then(function (res) {
-          if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível remover o bloqueio."); return; } carregar();
-        }).catch(function () { aviso("Não foi possível remover o bloqueio."); });
+          if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível remover o bloqueio."); return; }
+          bloqueios = bloqueios.filter(function (b) { return b.id !== bl.id; });
+          aplicarCache();
+        }).catch(function () { aviso("Não foi possível remover o bloqueio."); }).then(function () { setOcupada(false); });
       });
       return;
     }
@@ -520,23 +588,25 @@
       if (DEMO) {
         var arr = lerDemo();
         if (d.id) arr = arr.map(function (x) { return x.id === d.id ? d : x; }); else { d.id = uid(); arr.push(d); }
-        salvarDemo(arr); fecharDlg(dlgForm); carregar(); return;
+        salvarDemo(arr); fecharDlg(dlgForm); upsertItem(d); return;
       }
-      var btn = $("btn-salvar"); btn.disabled = true;
+      var btn = $("btn-salvar"); if (btn.disabled) return; btn.disabled = true;
       var p = { acao: "salvar" }; Object.keys(d).forEach(function (k) { p[k] = d[k]; }); if (!p.id) delete p.id;
       return apiAuth(p).then(function (res) {
         if (!res || !res.ok) return falhaForm((res && res.erro) || "Não foi possível salvar.");
-        fecharDlg(dlgForm); carregar();
+        fecharDlg(dlgForm); upsertItem(res.item || d);
       }).catch(function () { falhaForm("Não foi possível salvar."); }).then(function () { btn.disabled = false; });
     });
   });
   function apagar(it) {
     perguntar("Apagar o horário de " + it.cliente + " (" + fmtDia(it.data) + ")?", "Sim, apagar").then(function (ok) {
       if (!ok) return;
-      if (DEMO) { salvarDemo(lerDemo().filter(function (x) { return x.id !== it.id; })); carregar(); return; }
+      if (DEMO) { salvarDemo(lerDemo().filter(function (x) { return x.id !== it.id; })); tirarItem(it.id); return; }
+      if (document.body.classList.contains("agenda-ocupada")) return;
+      setOcupada(true);
       apiAuth({ acao: "apagar", id: it.id }).then(function (res) {
-        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível apagar."); return; } carregar();
-      }).catch(function () { aviso("Não foi possível apagar."); });
+        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível apagar."); return; } tirarItem(it.id);
+      }).catch(function () { aviso("Não foi possível apagar."); }).then(function () { setOcupada(false); });
     });
   }
 
@@ -565,24 +635,30 @@
       if (!pode) return;
       if (DEMO) {
         var id = it0.id;
-        salvarDemo(lerDemo().map(function (x) { if (x.id !== id) return x; var y = JSON.parse(JSON.stringify(x)); y.data = data; y.horario = horario; y.periodo = periodo; y.status = "confirmado"; if (dur) y.duracao = dur; return y; }));
-        fecharDlg(dlgConf); pendenteConf = null; carregar(); return;
+        var y0 = null;
+        salvarDemo(lerDemo().map(function (x) { if (x.id !== id) return x; y0 = JSON.parse(JSON.stringify(x)); y0.data = data; y0.horario = horario; y0.periodo = periodo; y0.status = "confirmado"; if (dur) y0.duracao = dur; return y0; }));
+        fecharDlg(dlgConf); pendenteConf = null; upsertItem(y0); return;
       }
+      var btnC = formConf.querySelector("button[type=submit]");
+      if (btnC && btnC.disabled) return;
+      if (btnC) btnC.disabled = true;
       var pc = { acao: "confirmar", id: it0.id, data: data, horario: horario, periodo: periodo };
       if (suporta) pc.duracao = dur;
       return apiAuth(pc).then(function (res) {
         if (!res || !res.ok) return erroConf((res && res.erro) || "Não foi possível confirmar.");
-        fecharDlg(dlgConf); pendenteConf = null; carregar();
-      }).catch(function () { erroConf("Não foi possível confirmar."); });
+        fecharDlg(dlgConf); pendenteConf = null; upsertItem(res.item || it0);
+      }).catch(function () { erroConf("Não foi possível confirmar."); }).then(function () { if (btnC) btnC.disabled = false; });
     });
   });
   function recusar(it) {
     perguntar("Recusar o pedido de " + it.cliente + "?", "Sim, recusar").then(function (ok) {
       if (!ok) return;
-      if (DEMO) { salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "recusado"; } return x; })); carregar(); return; }
+      if (DEMO) { salvarDemo(lerDemo().map(function (x) { if (String(x.id) === String(it.id)) { x.status = "recusado"; } return x; })); tirarItem(it.id); return; }
+      if (document.body.classList.contains("agenda-ocupada")) return;
+      setOcupada(true);
       apiAuth({ acao: "recusar", id: it.id }).then(function (res) {
-        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível recusar."); return; } carregar();
-      }).catch(function () { aviso("Não foi possível recusar."); });
+        if (!res || !res.ok) { aviso((res && res.erro) || "Não foi possível recusar."); return; } tirarItem(it.id);
+      }).catch(function () { aviso("Não foi possível recusar."); }).then(function () { setOcupada(false); });
     });
   }
 
@@ -629,7 +705,7 @@
       if (ate !== data) p.ate = ate;
     }
     var de = data, fimDia = faixa ? data : (p.ate || data);
-    $("btn-bloq-salvar").disabled = true;
+    var btnB = $("btn-bloq-salvar"); if (btnB.disabled) return; btnB.disabled = true;
     itensDoIntervalo(de, fimDia).then(function (lista) {
       var afetados = lista.filter(function (x) {
         if (x.status !== "confirmado" || !(quem === "Todos" || x.profissional === quem)) return false;
@@ -643,7 +719,9 @@
       if (!pode) return;
       return criarBloq(p).then(function (res) {
         if (!res || !res.ok) return erroBloq((res && res.erro) || "Não foi possível bloquear.");
-        fecharDlg(dlgBloq); carregar();
+        fecharDlg(dlgBloq);
+        if (res.item) bloqueios = bloqueios.concat([res.item]);
+        bloqOk = true; aplicarCache();
       });
     }).catch(function () { erroBloq("Não foi possível bloquear. Confira a internet."); }).then(function () { $("btn-bloq-salvar").disabled = false; });
   });

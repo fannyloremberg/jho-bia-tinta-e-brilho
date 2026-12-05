@@ -22,7 +22,7 @@ no fim do endereço (ou segura o dedo no logo do topo por 3 segundos), entra com
 "Lembrar neste celular". Depois disso aparece um botão grande "📅 Agenda" no topo, só naquele celular.
 
 ## Bloqueios e duração (v13)
-O Jho e a Bia bloqueiam dias inteiros ou faixas de horário na agenda (botão "🚫 Bloquear dia ou horário") e cada horário confirmado tem uma duração. Tudo fica na planilha (aba `Bloqueios` e coluna `duracao`). O Ryu lê só o que está ocupado, por `GET <URL>?acao=ocupados` (dias e faixas por profissional, sem nomes) e não oferece dias bloqueados nem horários dentro de um atendimento. Precisa do `apps-script/Code.gs` versão 13 publicado; com o código antigo o site funciona como antes (botões novos escondidos). Passo a passo em `GUIA-AGENDA.txt`, item 8.
+O Jho e a Bia bloqueiam dias inteiros ou faixas de horário na agenda (botão "🚫 Bloquear dia ou horário") e cada horário confirmado tem uma duração. Tudo fica na planilha (aba `Bloqueios` e coluna `duracao`). O Ryu lê só o que está ocupado, por `GET <URL>?acao=ocupados` (dias e faixas por profissional, sem nomes) e não oferece dias bloqueados nem horários dentro de um atendimento. Precisa do `apps-script/Code.gs` versão 13 ou 14 publicado (a 14 é mais rápida: cache de 45s no que está ocupado); com o código antigo o site funciona como antes (botões novos escondidos). Passo a passo em `GUIA-AGENDA.txt`, item 8.
 
 ## Senhas
 Ficam só no Google (Propriedades do script `SENHA_JHO` e `SENHA_BIA`). Nunca no site.

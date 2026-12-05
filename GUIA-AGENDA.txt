@@ -137,10 +137,11 @@ Onde fica guardado: na planilha, aba "Bloqueios" (criada sozinha) e
 a coluna "duracao" da aba "Agenda" (também criada sozinha).
 O site só enxerga "ocupado ou livre" (nunca nome nem motivo).
 
-ATUALIZAR PARA A VERSÃO 13 (uma vez só, no computador):
+ATUALIZAR O CÓDIGO NO GOOGLE (versão 14 — uma vez, no computador):
   1. Abra a planilha > Extensões > Apps Script.
   2. Apague o código antigo (Ctrl+A, Delete) e cole TUDO de
-     apps-script/Code.gs (ou do arquivo Codigo-Agenda-Jho-Bia-v13.txt).
+     apps-script/Code.gs (ou do arquivo Codigo-Agenda-Jho-Bia-v14.txt).
+     Se a versão 13 já estiver lá, é só colar esta por cima (fica mais rápida).
   3. Salvar (disquete). As senhas continuam como estão.
   4. Implantar > Gerenciar implantações > lápis > Versão: "Nova versão"
      > Implantar. A URL /exec continua a mesma (não mexa no config.js).

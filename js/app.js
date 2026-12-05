@@ -40,6 +40,7 @@
   addEventListener("orientationchange", aplicarHero);
 
   var LS_DONO = "jb-dono"; // aparelho do Jho ou da Bia (mostra o botão Agenda)
+  var syncFundo = function () {}; // preenchido no final: pausa dragões, vídeo e brilhos
 
   function wa(quem, msg) {
     var n = WA[quem];
@@ -102,6 +103,7 @@
     if (!painelAg) return;
     painelAg.hidden = true;
     document.body.classList.remove("agenda-aberta");
+    syncFundo();
     if (/^#(area-estudio|agenda-estudio|agenda)$/.test(location.hash)) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
     }
@@ -113,6 +115,7 @@
     }
     painelAg.hidden = false;
     document.body.classList.add("agenda-aberta");
+    syncFundo();
     menuAberto(false);
     var rp = document.getElementById("ryu-painel"), rb = document.getElementById("ryu-btn"), re = document.getElementById("ryu");
     if (rp) rp.hidden = true;
@@ -154,23 +157,33 @@
     if (e && e.data && e.data.jb === "fechar-agenda") fecharAgendaSite();
   });
 
-  /* ---------- brilhos dourados no topo ---------- */
+  /* ---------- brilhos dourados no topo (pausam com o chat/agenda e fora da tela) ---------- */
   var cv = document.querySelector(".brilhos");
+  var brilhoRaf = 0, heroVisivel = true;
   if (cv && !reduz) {
     var cx = cv.getContext("2d"), P = [], W, H;
+    var nBrilho = matchMedia("(max-width:768px)").matches ? 12 : 24;
     var rs = function () { W = cv.width = cv.offsetWidth; H = cv.height = cv.offsetHeight; };
     rs(); addEventListener("resize", rs);
-    for (var i = 0; i < 38; i++) P.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.6 + .5, v: Math.random() * .0006 + .0002, f: Math.random() * 6 });
-    (function loop(t) {
+    for (var i = 0; i < nBrilho; i++) P.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.6 + .5, v: Math.random() * .0006 + .0002, f: Math.random() * 6 });
+    function loopBrilho(t) {
+      brilhoRaf = 0;
+      if (reduz || !heroVisivel || document.hidden || document.body.classList.contains("agenda-aberta") || document.body.classList.contains("ryu-aberto")) return;
       cx.clearRect(0, 0, W, H);
-      P.forEach(function (p) {
+      // sem shadowBlur no celular: é o que mais pesa no canvas
+      var fino = matchMedia("(max-width:768px)").matches;
+      if (!fino) { cx.shadowColor = "#f6de96"; cx.shadowBlur = 6; } else { cx.shadowBlur = 0; }
+      for (var i = 0; i < P.length; i++) {
+        var p = P[i];
         p.y -= p.v; if (p.y < 0) p.y = 1;
         var a = .3 + .5 * Math.abs(Math.sin(t / 900 + p.f));
-        cx.beginPath(); cx.fillStyle = "rgba(246,222,150," + a + ")"; cx.shadowColor = "#f6de96"; cx.shadowBlur = 8;
+        cx.beginPath(); cx.fillStyle = "rgba(246,222,150," + a + ")";
         cx.arc(p.x * W, p.y * H, p.r, 0, 6.283); cx.fill();
-      });
-      requestAnimationFrame(loop);
-    })(0);
+      }
+      brilhoRaf = requestAnimationFrame(loopBrilho);
+    }
+    brilhoRaf = requestAnimationFrame(loopBrilho);
+    window.__retomaBrilho = function () { if (!brilhoRaf && cv && !reduz) brilhoRaf = requestAnimationFrame(loopBrilho); };
   }
 
   /* ---------- portfólio: abas + lightbox ---------- */
@@ -229,6 +242,7 @@
      Vem do Apps Script (GET ?acao=ocupados): só dias e faixas de horário, nunca nomes.
      Se a agenda ainda não for a versão 13, nada é bloqueado (tudo continua como antes). */
   var OCUP = null, ocupTxt = "", msgData = "";
+  var ocupQuando = 0, ocupEmVoo = null, OCUP_TTL = 45000;
   var JANELA = { "Manhã": [480, 720], "Tarde": [720, 1080], "Noite": [1080, 1260] }; // 8h–12h, 12h–18h, 18h–21h
   function minH(h) { var m = /^(\d{1,2}):(\d{2})/.exec(String(h || "")); return m ? (+m[1]) * 60 + (+m[2]) : null; }
   function fmtH(m) { if (m >= 1440) return "24h"; var h = Math.floor(m / 60), mm = m % 60; return h + "h" + (mm ? String(mm).padStart(2, "0") : ""); }
@@ -259,19 +273,25 @@
     } catch (e) {}
     return o;
   }
-  function carregarOcupados(depois) {
+  function carregarOcupados(depois, forcar) {
     var url = (C.AGENDA_WEB_APP_URL || "").trim();
-    if (!url) { OCUP = ocupDemo(); ocupTxt = JSON.stringify(OCUP); return; }
+    if (!url) { OCUP = ocupDemo(); ocupTxt = JSON.stringify(OCUP); ocupQuando = Date.now(); if (depois) depois(false); return; }
+    var agora = Date.now();
+    if (!forcar && OCUP && agora - ocupQuando < OCUP_TTL) { if (depois) depois(false); return; }
+    if (ocupEmVoo) { ocupEmVoo.then(function (m) { if (depois) depois(m); }); return; }
     var ctrl = window.AbortController ? new AbortController() : null;
     var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
-    fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "acao=ocupados&t=" + Date.now(), ctrl ? { signal: ctrl.signal } : {})
+    ocupEmVoo = fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "acao=ocupados", ctrl ? { signal: ctrl.signal } : {})
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j || !j.ok || !j.ocupado) return;
+        if (!j || !j.ok || !j.ocupado) return false;
         var novo = JSON.stringify(j.ocupado), mudou = novo !== ocupTxt;
-        OCUP = j.ocupado; ocupTxt = novo;
-        if (depois) depois(mudou);
-      }).catch(function () {}).then(function () { clearTimeout(t); });
+        OCUP = j.ocupado; ocupTxt = novo; ocupQuando = Date.now();
+        return mudou;
+      }).catch(function () { return false; }).then(function (m) {
+        clearTimeout(t); ocupEmVoo = null; return !!m;
+      });
+    ocupEmVoo.then(function (mudou) { if (depois) depois(mudou); });
   }
   function ocupProf() { return (OCUP && ped && OCUP[NOME[ped.quem]]) || null; }
   function diaBloq(d) { var o = ocupProf(); return !!(o && o.dias && o.dias.indexOf(d) >= 0); }
@@ -306,7 +326,14 @@
   function abrirRyu(o) {
     painel.hidden = !o; ryuEl.classList.toggle("aberto", !!o);
     rbtn.setAttribute("aria-expanded", o ? "true" : "false");
-    if (o) { menuAberto(false); carregarOcupados(); }
+    if (o) {
+      document.body.classList.add("ryu-aberto");
+      menuAberto(false);
+      carregarOcupados();
+    } else {
+      document.body.classList.remove("ryu-aberto");
+    }
+    syncFundo();
   }
   /* o balãozinho "Fala comigo!" some depois de alguns segundos ou quando a pessoa rola a página */
   function someBalao() { ryuEl.classList.add("sem-balao"); }
@@ -570,7 +597,9 @@
     if (passo === "data") {
       var avisoDia = msgData ? msgData + "\n" : ""; msgData = "";
       tela(avisoDia + "Qual dia você prefere?\n" + (C.HORARIO_RESUMO || ""), rotulo());
-      carregarOcupados(function (mudou) { if (mudou && passo === "data") render(); });
+      if (!OCUP || Date.now() - ocupQuando >= OCUP_TTL) {
+        carregarOcupados(function (mudou) { if (mudou && passo === "data") render(); });
+      }
       var gd = document.createElement("div"); gd.className = "rp-grade"; rbox.appendChild(gd);
       proximosDias(6).forEach(function (d) {
         var b = document.createElement("button"); b.type = "button";
@@ -661,8 +690,8 @@
     voos.hidden = false;
     if (reduz) voos.classList.add("pausado");
     var fino = matchMedia("(max-width:768px)").matches;
-    var nDrag = fino ? 5 : 7;
-    var nCart = fino ? 3 : 4;
+    var nDrag = fino ? 3 : 7;
+    var nCart = fino ? 2 : 4;
     var lista = [];
     var vooHide = false, vooTick = 0;
     var pokeEl = document.getElementById("pokemon");
@@ -687,6 +716,7 @@
       var img = document.createElement("img");
       img.src = "img/voo-dragao.webp";
       img.alt = "";
+      img.decoding = "async"; img.loading = "eager";
       img.setAttribute("aria-hidden", "true");
       img.draggable = false;
       el.appendChild(img);
@@ -740,29 +770,35 @@
     for (var i = 0; i < nDrag; i++) criaDragao(i);
     for (var j = 0; j < nCart; j++) criaCarta(j);
 
-    var vooT0 = 0;
+    var vooT0 = 0, vooRaf = 0, vooUltimo = 0;
+    function fundoDevePausar() {
+      return reduz || document.hidden || document.body.classList.contains("agenda-aberta") || document.body.classList.contains("ryu-aberto");
+    }
     function passoVoo(t) {
+      vooRaf = 0;
+      if (fundoDevePausar()) { vooT0 = 0; return; }
       if (!vooT0) vooT0 = t;
       var dt = Math.min(48, t - vooT0); // ms, cap to avoid jumps
       vooT0 = t;
-      if (!vooHide) {
-        atualizaFaixa();
-        lista.forEach(function (b) {
-          // b.vx is already in px/ms (see criaDragao / criaCarta)
-          b.x += b.vx * dt;
-          if (b.dir > 0 && b.x > innerWidth + b.s) b.x = -b.s - 12;
-          if (b.dir < 0 && b.x < -b.s - 12) b.x = innerWidth + 12;
-          var y = b.y + Math.sin(t * b.freq + b.ph) * b.amp;
-          var cy = y + b.s * 0.35;
-          var vis = b.tipo === "carta" ? visPoke(cy) : 1 - visPoke(cy) * 0.88;
-          b.el.style.opacity = (b.op * vis).toFixed(2);
-          var flip = b.dir < 0 && b.tipo === "dragao" ? " scaleX(-1)" : "";
-          b.el.style.webkitTransform = b.el.style.transform =
-            "translate(" + b.x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" + b.rot.toFixed(1) + "deg)" + flip;
-        });
-      }
-      requestAnimationFrame(passoVoo);
+      // no celular, 30 fps basta e alivia o processador
+      if (fino && t - vooUltimo < 32) { vooRaf = requestAnimationFrame(passoVoo); return; }
+      vooUltimo = t;
+      lista.forEach(function (b) {
+        b.x += b.vx * dt;
+        if (b.dir > 0 && b.x > innerWidth + b.s) b.x = -b.s - 12;
+        if (b.dir < 0 && b.x < -b.s - 12) b.x = innerWidth + 12;
+        var y = b.y + Math.sin(t * b.freq + b.ph) * b.amp;
+        var cy = y + b.s * 0.35;
+        var vis = b.tipo === "carta" ? visPoke(cy) : 1 - visPoke(cy) * 0.88;
+        var op = (b.op * vis).toFixed(2);
+        if (b._op !== op) { b._op = op; b.el.style.opacity = op; }
+        var flip = b.dir < 0 && b.tipo === "dragao" ? " scaleX(-1)" : "";
+        b.el.style.webkitTransform = b.el.style.transform =
+          "translate3d(" + b.x.toFixed(1) + "px," + y.toFixed(1) + "px,0) rotate(" + b.rot.toFixed(1) + "deg)" + flip;
+      });
+      vooRaf = requestAnimationFrame(passoVoo);
     }
+    function retomaVoo() { if (!vooRaf && !fundoDevePausar()) vooRaf = requestAnimationFrame(passoVoo); }
 
     var sparkTm;
     function soltaFaisca() {
@@ -782,13 +818,41 @@
       voos.appendChild(sp);
       setTimeout(function () { sp.remove(); }, 1800);
     }
-    if (!reduz) sparkTm = setInterval(soltaFaisca, 700);
+    function ligaFaiscas(on) {
+      clearInterval(sparkTm);
+      sparkTm = null;
+      if (on && !reduz) sparkTm = setInterval(soltaFaisca, fino ? 1400 : 700);
+    }
+    if (!reduz) ligaFaiscas(true);
 
-    document.addEventListener("visibilitychange", function () {
-      vooHide = document.hidden;
-      if (vooHide) voos.classList.add("pausado");
-      else if (!reduz) voos.classList.remove("pausado");
-    });
+    var heroSec = document.querySelector(".hero");
+    if (heroSec && "IntersectionObserver" in window) {
+      try {
+        new IntersectionObserver(function (ents) {
+          heroVisivel = !!(ents[0] && ents[0].isIntersecting);
+          syncFundo();
+        }, { threshold: 0.15 }).observe(heroSec);
+      } catch (e) {}
+    }
+
+    syncFundo = function () {
+      var pausar = fundoDevePausar();
+      vooHide = pausar;
+      voos.classList.toggle("pausado", pausar || reduz);
+      ligaFaiscas(!pausar && !!pokeFaixa);
+      if (pausar) {
+        if (vid && !reduz) try { vid.pause(); } catch (e) {}
+      } else {
+        retomaVoo();
+        if (window.__retomaBrilho) window.__retomaBrilho();
+        if (vid && !reduz && heroVisivel) {
+          var play = vid.play(); if (play && play.catch) play.catch(function () {});
+        } else if (vid && !heroVisivel) {
+          try { vid.pause(); } catch (e2) {}
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", syncFundo);
     function onRelayout() {
       if (vooTick) return;
       vooTick = 1;
@@ -799,6 +863,6 @@
     addEventListener("orientationchange", onRelayout);
     atualizaFaixa();
     setTimeout(atualizaFaixa, 300);
-    requestAnimationFrame(passoVoo);
+    syncFundo();
   }
 })();

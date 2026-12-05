@@ -1,7 +1,9 @@
 /**
- * Agenda do Jho & Bia · Tinta e Brilho — código do Apps Script (versão 13)
+ * Agenda do Jho & Bia · Tinta e Brilho — código do Apps Script (versão 14)
  * Novidades da v13: bloquear dias/horários (aba "Bloqueios"), duração dos
  * atendimentos (coluna "duracao") e leitura pública só do que está OCUPADO.
+ * v14: cache de 45s no que está ocupado (invalida ao gravar) e grava a linha
+ * inteira de uma vez (em vez de célula por célula).
  * Cole este arquivo no editor do Apps Script (veja GUIA-AGENDA.txt).
  * Planilha NOVA e separada da do Studio Vilela.
  *
@@ -18,7 +20,9 @@
 var PROFISSIONAIS = { Jho: true, Bia: true };
 var PROPRIEDADE_SENHA = { Jho: 'SENHA_JHO', Bia: 'SENHA_BIA' };
 var STATUS_OK = { aguardando: true, confirmado: true, recusado: true };
-var VERSAO = 13;
+var VERSAO = 14;
+var CACHE_OCUP_CHAVE = 'ocupados_v14';
+var CACHE_OCUP_SEG = 45;
 var COLUNAS = ['id', 'data', 'horario', 'periodo', 'cliente', 'servico', 'profissional', 'status', 'obs', 'criado', 'atualizado', 'duracao'];
 var ABA_BLOQUEIOS = 'Bloqueios';
 var COLUNAS_BLOQ = ['id', 'data', 'ate', 'inicio', 'fim', 'profissional', 'motivo', 'criado', 'por'];
@@ -250,13 +254,19 @@ function gravarNovo_(dados) {
 
 function atualizarLinha_(item, campos) {
   var sh = planilha_();
-  var cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
-  var agora = agoraISO_();
-  campos.atualizado = agora;
+  var cab = cabecalho_(sh);
+  campos.atualizado = agoraISO_();
+  // Uma leitura e uma escrita da linha inteira (não uma por célula).
+  var row = sh.getRange(item._linha, 1, 1, cab.length).getValues()[0];
   Object.keys(campos).forEach(function (c) {
-    var col = cab.indexOf(c) + 1;
-    if (col > 0) sh.getRange(item._linha, col).setValue(campos[c]);
+    var i = cab.indexOf(c);
+    if (i >= 0) row[i] = campos[c];
   });
+  sh.getRange(item._linha, 1, 1, cab.length).setValues([row]);
+}
+
+function invalidarOcupados_() {
+  try { CacheService.getScriptCache().remove(CACHE_OCUP_CHAVE); } catch (e) {}
 }
 
 /* ---------- validação ---------- */
@@ -397,6 +407,7 @@ function salvar_(b, sess) {
     if (b.id) {
       var item = achar_(b.id);
       if (!item) return { ok: false, erro: 'Agendamento não encontrado.' };
+      invalidarOcupados_();
       atualizarLinha_(item, {
         data: v.dados.data,
         horario: v.dados.horario,
@@ -413,6 +424,7 @@ function salvar_(b, sess) {
     }
     v.dados.status = status;
     var novo = gravarNovo_(v.dados);
+    invalidarOcupados_();
     return { ok: true, item: publico_(novo) };
   } finally {
     lock.releaseLock();
@@ -426,6 +438,7 @@ function apagar_(b) {
   lock.waitLock(8000);
   try {
     planilha_().deleteRow(item._linha);
+    invalidarOcupados_();
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -459,6 +472,7 @@ function confirmar_(b, sess) {
   lock.waitLock(8000);
   try {
     atualizarLinha_(item, campos);
+    invalidarOcupados_();
     return { ok: true, item: publico_(achar_(b.id)) };
   } finally {
     lock.releaseLock();
@@ -472,6 +486,7 @@ function recusar_(b, sess) {
   lock.waitLock(8000);
   try {
     atualizarLinha_(item, { status: 'recusado' });
+    invalidarOcupados_();
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -672,6 +687,7 @@ function bloquear_(b, sess) {
     var r = sh.getLastRow() + 1;
     // Guarda datas e horas como TEXTO (a planilha não converte nada).
     sh.getRange(r, 1, 1, linha.length).setNumberFormat('@').setValues([linha]);
+    invalidarOcupados_();
     return { ok: true, item: publicoBloq_(valor) };
   } finally {
     lock.releaseLock();
@@ -692,6 +708,7 @@ function desbloquear_(b) {
     for (var i = 0; i < todos.length; i++) {
       if (todos[i].id === id) {
         planilhaBloq_().deleteRow(todos[i]._linha);
+        invalidarOcupados_();
         return { ok: true };
       }
     }
@@ -704,6 +721,17 @@ function desbloquear_(b) {
 /* ---------- o que está ocupado (público, sem nomes) ---------- */
 
 function ocupados_() {
+  var cache = CacheService.getScriptCache();
+  try {
+    var hit = cache.get(CACHE_OCUP_CHAVE);
+    if (hit) return JSON.parse(hit);
+  } catch (e) {}
+  var out = calcularOcupados_();
+  try { cache.put(CACHE_OCUP_CHAVE, JSON.stringify(out), CACHE_OCUP_SEG); } catch (e) {}
+  return out;
+}
+
+function calcularOcupados_() {
   var hoje = hoje_();
   var limite = addDias_(hoje, DIAS_A_FRENTE);
   var out = { Jho: { dias: [], faixas: {} }, Bia: { dias: [], faixas: {} } };
